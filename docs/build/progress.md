@@ -161,3 +161,22 @@ Template:
   - New route modules export `register...Routes(app, ...)` and are called from `buildApp` in `app.ts`. Reuse `requireUuid()` for path IDs.
   - Responses list their columns explicitly, so a new column is not exposed until the route's `COLUMNS` string is changed.
   - Tests that create workspaces get an empty folder from `makeUploadDir()`; remove it in `after`.
+
+### S08 · Eval documents and their ground truth (2026-11-29)
+
+- **Built:** `evals/make_documents.py` writes the 7 eval documents (handbook.md, project-kestrel.docx, contract.pdf, q3-review.pptx, budget.xlsx, invoice-scan.png, injection.md) and their expected text under `evals/documents/truth/`. Two runs give byte-identical files, `contract.pdf` included (SHA-256 of every file compared). Runtime is about 12 s.
+- **Key files:** [make_documents.py](../../evals/make_documents.py), [documents/](../../evals/documents/), [truth/](../../evals/documents/truth/)
+- **Commands:** `node scripts/py.mjs ocr evals/make_documents.py`. It runs in the OCR venv, using the `-dev` packages (python-docx, python-pptx, openpyxl) and Pillow. `SOFFICE_PATH` is read if set.
+- **Deviations:**
+  - `contract.pdf` is byte-identical, not just text-identical. LibreOffice ignores `SOURCE_DATE_EPOCH`, so the script overwrites the PDF's `/CreationDate`, `/ID`, `/DocChecksum` and XMP dates with fixed values of the same length, which keeps the xref offsets valid.
+  - openpyxl stamps the current time into `docProps/core.xml` on every save, so the zip rewrite also sets the two core dates in that file for all three Office formats.
+  - Truth file names keep the extension: `handbook.md.txt`, `contract.pdf.txt`, and so on. `budget.cells.json` maps each coordinate (`A1`) to its value as a string.
+  - Budget layout: header row `Jan` to `Dec`, then 7 rows of integers from 1000 to 9999 (`random.Random(20261128)`), so no value contains a space (S09 matches whitespace-separated tokens). The scan's table is 4 columns × 5 rows; its truth lists each table row as its cells joined by one space.
+  - `git status --porcelain evals/documents` could not show a clean second run, because nothing is committed yet. A hash comparison of two runs was used instead. The step's Finish says to commit; AGENTS.md forbids it, so everything is left uncommitted.
+  - `evals/` is not linted by any script. Against the OCR service's ruff settings the script has 14 line-length (E501) notes; they were left alone.
+- **Plan files changed:** None.
+- **README:** Updated the status block (now S01 to S08), § Repository layout and § Testing and evals.
+- **Architecture impact:** None; matches § Evals (a small fixed set of documents, the `evals/` folder). No dependency was added.
+- **Notes for later steps:**
+  - The OCR accuracy of `invoice-scan.png` has not been measured; S09 does that. If table cells come out in a different order, S09 needs the user's agreement to change the layout or the truth.
+  - Rerun the script to restore the corpus. Committed output must not be edited by hand.

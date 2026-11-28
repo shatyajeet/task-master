@@ -1,9 +1,9 @@
 ---
 step: S08
 title: "Eval documents and their ground truth"
-status: not-started
-started:
-completed:
+status: done
+started: 2026-11-29
+completed: 2026-11-29
 ---
 
 # S08 · Eval documents and their ground truth

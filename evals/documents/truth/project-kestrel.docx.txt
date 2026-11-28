@@ -1,0 +1,7 @@
+Mira Patel leads Project Kestrel.
+Project Kestrel is funded by Halvorsen Instruments.
+Tomas Berg reports to Mira Patel.
+Project Kestrel builds a portable sensor that measures air quality in warehouses.
+The first prototype was assembled in the Bergen laboratory in March.
+Field trials are planned for three customer sites during the autumn.
+The project review is held on the last Friday of every month.

@@ -10,6 +10,14 @@
     {
       "root": "services/ocr",
       "extraPaths": ["services/ocr", "services/ocr/.venv/Lib/site-packages"]
+    },
+    {
+      "root": "evals",
+      "extraPaths": [
+        "evals",
+        "services/ocr/.venv/Lib/site-packages",
+        "services/agent/.venv/Lib/site-packages"
+      ]
     }
   ]
 }

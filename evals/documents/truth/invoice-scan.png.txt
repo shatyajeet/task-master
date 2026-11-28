@@ -1,0 +1,11 @@
+Halvorsen Instruments
+Invoice 20481
+Date 2026-03-14
+Customer Northwind Labs
+Order reference KES-7731
+Payment due within 30 days
+Item Qty Price Total
+Sensor 4 12.50 50.00
+Cable 10 2.20 22.00
+Bracket 6 3.75 22.50
+Kit 2 40.00 80.00
