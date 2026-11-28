@@ -25,6 +25,7 @@ from pathlib import Path
 
 from docx import Document
 from openpyxl import Workbook
+from openpyxl.styles import Font
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 from pptx import Presentation
 
@@ -229,7 +230,7 @@ def make_pptx() -> None:
         for bullet in bullets[1:]:
             body.add_paragraph().text = bullet
         truth.append(title)
-        truth.extend(bullets)
+        truth.extend(f"• {bullet}" for bullet in bullets)  # the bullet glyph prints on the slide
     props = presentation.core_properties
     props.created = FIXED_TIME
     props.modified = FIXED_TIME
@@ -251,6 +252,8 @@ def make_xlsx(rng: random.Random) -> None:
             coordinate = sheet.cell(row=row_index, column=column_index).coordinate
             sheet[coordinate] = value if row_index == 1 else int(value)
             cells[coordinate] = value
+    for cell in sheet[1]:
+        cell.font = Font(bold=True)  # the header row; plain 11 pt "Jul" was misread by OCR
     workbook.properties.created = FIXED_TIME
     workbook.properties.modified = FIXED_TIME
     save_office(DOCS / "budget.xlsx", workbook.save)
