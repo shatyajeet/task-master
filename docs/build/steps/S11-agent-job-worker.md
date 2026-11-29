@@ -1,9 +1,9 @@
 ---
 step: S11
 title: "Agent job worker"
-status: not-started
-started:
-completed:
+status: done
+started: 2026-11-29
+completed: 2026-11-29
 ---
 
 # S11 · Agent job worker

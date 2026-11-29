@@ -223,3 +223,26 @@ Template:
   - `enqueueJob(client, wid, kind, payload)` takes the caller's transaction client and sends `NOTIFY jobs`. S15 and S11 reuse it for `run` and `resume`.
   - Deleting a document does not touch its `ingest` job. The S11/S12 worker must stop without error when the document is gone (architecture, § Data model).
   - Temporary files are named `.incoming-<random>` in the workspace folder. A crash can leave one behind; nothing sweeps them.
+
+### S11 · Agent job worker (2026-11-29)
+
+- **Built:** `Database` (psycopg pool, min 2, max 10, pgvector registered, plus a dedicated `LISTEN jobs` connection that reconnects), the job queue (`claim` with the exact SQL, `heartbeat`, `complete`, `fail`, abandoned jobs), two worker lanes (`ingest`; `run` and `resume`) plus a sweep task, run events (`append`, `TextBuffer`), and a lifespan hook in `main.py` that starts and stops them. The agent suite has 22 tests and passes, as do `lint` and `check:arch`. A real `app.serve` started with the workers, answered `/health` 200 and `/x` 401, was bound to `127.0.0.1:8000` only, and was stopped.
+- **Key files:** [db.py](../../services/agent/app/db.py), [jobs.py](../../services/agent/app/jobs.py), [worker.py](../../services/agent/app/worker.py), [events.py](../../services/agent/app/events.py), [main.py](../../services/agent/app/main.py), [conftest.py](../../services/agent/tests/conftest.py), [test_jobs.py](../../services/agent/tests/test_jobs.py), [test_events.py](../../services/agent/tests/test_events.py)
+- **Commands:** `yarn workspace @taskmaster/agent test` (22 tests, about 12 s) and `lint`. No new commands.
+- **Deviations:**
+  - Handlers are `async def handler(db, job)`, registered with `jobs.register_handler(kind, fn)`. Failure hooks are `async def hook(conn, job, error)` in the same transaction as the `failed` update, registered with `register_failure_hook`. Both registries are module-level dicts.
+  - The default hooks are built here, as the step describes them. `ingest`: the document becomes `failed` with the error, only if it is still `queued` or `processing`. `run` and `resume`: the run becomes `failed` (only from `queued` or `running`), with `finished_at` and an `error` event whose code is `abandoned` or `job_failed`. The step does not name the code for a retry-exhausted job.
+  - A lane claims only kinds that have a registered handler, so a job waits in the queue until its handler exists (S12 and S16 register theirs). Without this, jobs queued by S10 would fail with "no handler".
+  - `events.append` uses `pg_notify('run_events', ...)`, which is `NOTIFY` with a parameter. It also takes a transaction-level advisory lock on the run first: without it, concurrent appends compute the same `max(seq) + 1` and one fails on the primary key. The lock is held until the caller's transaction ends.
+  - The sweep task loops every `JOB_POLL_SECONDS` ("on every pass" in the step). `worker.expire_runs` is an empty stub for S18.
+  - Test 4 cannot wait 10 s and 20 s, so it records each retry delay (about 10 s, then about 20 s) and then clears `locked_until`. Test 5 uses a 5 s poll instead of 0.2 s, so only the `NOTIFY` can explain a pickup under 0.2 s. Test 7 adds the deltas back to back (and asserts they took under 50 ms), because `asyncio.sleep(0.004)` really takes about 15 ms on Windows.
+  - `conftest.py` implements pytest-asyncio's `pytest_asyncio_loop_factories` hook so async tests run on a selector loop (psycopg rejects the Windows default). It reads `TEST_DATABASE_URL` from the environment or `.env` with a small pydantic-settings class, and refuses any database not ending in `_test`. Extra tests: abandoned jobs, both default hooks, a job with no handler, a successful job, the sweep's event deletion, per-run seqs, `NOTIFY` only on commit, and the buffer keeping text after a failed store.
+  - The step's Finish says to commit; AGENTS.md forbids it, so everything is left uncommitted.
+- **Plan files changed:** None.
+- **README:** Updated the status block (now S01 to S11), § Repository layout (`services/agent`) and § Testing and evals (planned range now S12 to S24).
+- **Architecture impact:** None; matches § How it works (jobs claimed with `SKIP LOCKED`, `NOTIFY jobs` plus a poll, events appended with `NOTIFY run_events`), § Data model and § Local-only access (still bound to `127.0.0.1:8000`).
+- **Notes for later steps:**
+  - Use `async with db.connection() as conn:` (rows are dicts; it commits on exit). Handlers get the `Database` as their first argument and can read settings with `get_settings()`.
+  - Call `await buffer.flush()` before appending any event that is not `text`. Commit soon after `events.append`, because the advisory lock is held until then.
+  - A handler must stop without error when its document or run is gone (S10 does not touch jobs on delete). Keep the OCR call under the heartbeat: the worker already runs one beside every handler.
+  - The agent's `lifespan` now needs a reachable `DATABASE_URL`. Tests that call the app through `call()` do not run the lifespan, so they are unaffected.
