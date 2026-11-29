@@ -1,6 +1,6 @@
 # TaskMaster v0: build plan
 
-Status: ready to build. Implements [architecture.md](../architecture.md), revision 6.
+Status: ready to build. Implements [architecture.md](../architecture.md), revision 7.
 
 The plan has 25 steps, one file each in [steps/](steps/). Each step says which files it creates, what to build, and which commands prove it works. Two people, or two runs of a coding agent, following the same step should produce the same behavior and pass the same tests.
 

@@ -1,6 +1,6 @@
 {
   "_comment": "Direct dependencies each manifest may declare. Built from the step files. `yarn check:arch` fails on anything else. Change only with the user's agreement; see AGENTS.md.",
-  "package.json": ["pg", "typescript"],
+  "package.json": ["pg", "pyright", "typescript"],
   "apps/api/package.json": [
     "fastify", "@fastify/cors", "@fastify/multipart", "pg",
     "@types/pg", "@types/node", "typescript", "undici"

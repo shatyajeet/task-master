@@ -14,6 +14,7 @@ TaskMaster v0 is built in 25 numbered steps. This file says how a coding agent w
 | [docs/build/progress.md](docs/build/progress.md) | What each finished step built, and how it differed from its plan |
 | [docs/build/allowed-dependencies.json](docs/build/allowed-dependencies.json) | Every dependency each manifest may declare |
 | `scripts/check-architecture.mjs` (from S02 on) | `yarn check:arch`: automatic checks that the code still matches the architecture |
+| `scripts/check-static.mjs` (from S13 on) | `yarn check:static`: ruff, TypeScript and pyright type checks, and a JSON parse check, over the whole repository |
 
 ## Read only what the step needs
 
@@ -39,9 +40,10 @@ Do not read other step files, the rest of the architecture, or the whole codebas
 3. **Read** the files listed above.
 4. **Mark it started.** In the step file, set `status: in-progress` and `started: <YYYY-MM-DD>`.
 5. **Build exactly what the step says**, following every rule in the build README.
-6. **Verify.** Run every command in the step's **Verify** section, then `yarn check:arch` (from S02 on), and report the real output.
+6. **Verify.** Run every command in the step's **Verify** section, then `yarn check:arch` (from S02 on) and `yarn check:static` (from S13 on), and report the real output.
    - If one fails, fix the code and run all of them again.
    - If `yarn check:arch` fails, change the code so it meets the architecture. Never reword code just to slip past a rule's pattern. If meeting the rule is impossible, that is an architecture change: see below.
+   - `yarn check:static` runs on everything the step touched, new files included, and lists every error in one run. Fix them all. Do not silence one with `# noqa`, `# type: ignore`, `# pyright: ignore` or a looser config, unless a comment next to it says why (for example, a library's type stubs are wrong). The editor's Problems panel is not a substitute: it only covers files that are open.
    - If you can't make them pass, block the step (see below).
 7. **Update the README and record the step.**
    - Update [README.md](README.md) as [Keeping README.md current](#keeping-readmemd-current) describes, then run `yarn check:arch` again (from S02 on).
@@ -152,7 +154,7 @@ Keep the `git grep` status command below that line until S25 is done.
 - Change `contracts.md`, another step's file, `allowed-dependencies.json` or `check-architecture.mjs` without the user's agreement.
 - Get past a `check:arch` rule by rewording or hiding code, instead of meeting it.
 - Finish a step with `README.md` describing something that is no longer true.
-- Mark a step `done` unless every Verify command passed in the current session.
+- Mark a step `done` unless every Verify command, `yarn check:arch` and (from S13 on) `yarn check:static` passed in the current session.
 - Weaken, skip or delete a test to make Verify pass.
 - Call a real model or the internet from a test.
 - Add a dependency the step doesn't name.

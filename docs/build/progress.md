@@ -270,3 +270,19 @@ Template:
   - `embed_query(text)` is ready for S14. Embeddings are plain `list[float]`; wrap them in `pgvector.Vector` to insert (the pool registers the vector type).
   - Ingest is safe to repeat: pages are kept, and chunks (and their relations) are deleted and rebuilt.
   - Run `node scripts/py.mjs agent -m app.warmup` before the first start, as for OCR. The ingestion tests need the model cached.
+
+### After S12 · `yarn check:static` and pyright (2026-11-29)
+
+- **Built:** `yarn check:static` runs seven checks in one go and lists every failure: `ruff check` and `ruff format --check` for each Python service, `yarn typecheck`, `pyright` on all Python code (services and `evals/`), and a parse check on every `.json` file, new files included. The first run with pyright installed passed. Pyright checks 36 files, and a deliberate type error in a scratch file was caught (the file was deleted). AGENTS.md now makes it part of Verify from S13 on.
+- **Key files:** [check-static.mjs](../../scripts/check-static.mjs), [package.json](../../package.json), [AGENTS.md](../../AGENTS.md), [pyrightconfig.json](../../pyrightconfig.json)
+- **Commands:** `yarn check:static` (about 25 s). Resolved: pyright 1.1.414 (`^1.1.414` in the root `package.json`). Yarn picked it; it may be older than the version `npx pyright` fetches.
+- **Deviations:**
+  - `tsconfig*.json` and `.vscode/` are skipped by the JSON check, because they allow comments. The ruff checks cover only `services/agent` and `services/ocr`; `evals/` is covered by pyright but not by ruff, because it has no ruff configuration.
+  - AGENTS.md says `yarn check:static` is required "from S13 on", since S01 to S12 were done before it existed. The step files' own Finish lists were not edited; AGENTS.md covers all of them.
+  - AGENTS.md also says not to silence an error with `# noqa`, `# type: ignore` or `# pyright: ignore` unless a comment says why, and that the editor's Problems panel is not a check (it covers only open files).
+- **Plan files changed:** `allowed-dependencies.json`: `pyright` added to the root `package.json` list. `docs/build/README.md`: "revision 6" now "revision 7". Both agreed with the user, after the `ARCH: add pyright as a development tool` commit.
+- **README:** Updated § Repository layout, § Everyday commands (`yarn check:static`) and the list of what an agent does when a step is finished. The status block is unchanged (no step finished).
+- **Architecture impact:** Agreed change in commit `ARCH: add pyright as a development tool` (revision 7, § Versions). Nothing runs in the application.
+- **Notes for later steps:**
+  - From S13 on, run `yarn check:static` after the step's Verify commands and fix everything it lists.
+  - `yarn install --immutable` now also installs pyright; its Python environments come from `pyrightconfig.json`, so both service venvs must exist.

@@ -4,7 +4,7 @@
 //   - ruff check and ruff format --check on both Python services
 //   - yarn typecheck (TypeScript: api and web)
 //   - pyright on all Python code (services and evals), as configured in pyrightconfig.json
-//   - every tracked .json file parses (tsconfig*.json and .vscode/ allow comments, so they are skipped)
+//   - every .json file in the repository parses (tsconfig*.json and .vscode/ allow comments, so they are skipped)
 //
 // Exit code 0 when every check passes, 1 otherwise.
 
@@ -34,7 +34,9 @@ function pyright() {
 }
 
 function jsonFiles() {
-  const out = execFileSync("git", ["-C", root, "ls-files", "-z", "--", "*.json"], { encoding: "utf8" });
+  // Tracked and new files alike: a step's own files are untracked until the user commits.
+  const args = ["-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.json"];
+  const out = execFileSync("git", args, { encoding: "utf8" });
   return out
     .split("\0")
     .filter(Boolean)

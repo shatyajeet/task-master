@@ -111,6 +111,7 @@ pyrightconfig.json             lets the editor resolve each service's venv
 scripts/doctor.mjs             yarn doctor: checks the installation
 scripts/py.mjs                 runs a service's Python from the repository root
 scripts/check-architecture.mjs yarn check:arch, with its tests beside it
+scripts/check-static.mjs       yarn check:static: ruff, type checks and a JSON check over the whole repository
 scripts/db.mjs                 yarn db:migrate and yarn db:reset, with its tests beside it
 scripts/dev.mjs                yarn dev: starts web, API, agent and OCR together
 scripts/health.mjs             waits until all four services answer
@@ -215,6 +216,7 @@ yarn dev
 | --- | --- |
 | `yarn doctor` | Checks every installation, version and setting, and prints what is missing. `--strict` also requires the model endpoint to answer. |
 | `yarn check:arch` | Checks that the code still matches the architecture |
+| `yarn check:static` | Runs `ruff check` and `ruff format --check` on both Python services, `yarn typecheck`, `pyright` on all Python code, and a parse check on every `.json` file. Needs no service or database. Lists every error in one run. |
 | `yarn dev` | Starts web, API, agent and OCR together. Stopping it, or a crash of any one of them, stops all four. |
 | `node scripts/health.mjs` | Waits up to 60 seconds for all four services to answer, while `yarn dev` runs in another terminal. Exits 0 when they do. |
 | `yarn db:migrate` | Applies `db/schema.sql` to an empty database |
@@ -346,7 +348,7 @@ The build is split into 25 steps, each small enough for a coding agent to finish
 - It has a `status` field: `not-started`, `in-progress`, `blocked` or `done`.
 - An agent reads only [AGENTS.md](AGENTS.md), the [build rules](docs/build/README.md), [progress.md](docs/build/progress.md), the current step, and the contract sections that step links.
 - When a step is finished, the agent:
-  1. runs its Verify commands and `yarn check:arch`
+  1. runs its Verify commands, `yarn check:arch` and `yarn check:static`
   2. updates this README to match what now exists
   3. records what it built and any deviations in `progress.md`
   4. sets the status to `done`
