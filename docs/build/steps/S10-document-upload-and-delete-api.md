@@ -1,9 +1,9 @@
 ---
 step: S10
 title: "Document upload and delete API"
-status: not-started
-started:
-completed:
+status: done
+started: 2026-11-29
+completed: 2026-11-29
 ---
 
 # S10 · Document upload and delete API

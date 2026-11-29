@@ -203,3 +203,23 @@ Template:
   - A 200-page document takes about 12 minutes (architecture figure; not re-measured here), longer than `JOB_LOCK_SECONDS`, so the S11 worker must keep its heartbeat running during the call.
   - OCR's start-up takes a few seconds with cached models, and the service accepts no request until every worker is warm.
   - LibreOffice's profile is `MODEL_CACHE_DIR\lo-profile`. Do not open it in a LibreOffice window of your own.
+
+### S10 · Document upload and delete API (2026-11-29)
+
+- **Built:** `POST /workspaces/:wid/documents` (multipart, 25 MB limit, extension check, SHA-256 while streaming, document and `ingest` job inserted in one transaction with `NOTIFY jobs`, file renamed into `UPLOAD_DIR\<wid>\<id>.<ext>` before commit), `DELETE .../documents/:id` (cascade, orphaned entities, then the file) and `enqueueJob()`. 10 new tests; the API suite now has 29 and passes, as do `typecheck` and `check:arch`.
+- **Key files:** [documents.ts](../../apps/api/src/routes/documents.ts), [jobs.ts](../../apps/api/src/jobs.ts), [documents.test.ts](../../apps/api/test/documents.test.ts), [app.ts](../../apps/api/src/app.ts)
+- **Commands:** `yarn workspace @taskmaster/api test` (29 tests). No new commands.
+- **Deviations:**
+  - The two read routes in contracts.md, `GET /workspaces/:wid/documents` (newest first) and `GET .../documents/:id`, are built here with tests. The step lists only upload and delete, but no later step builds them and S20 needs the list.
+  - `size_bytes` is returned as a number. Postgres returns bigint as a string, so the route converts it.
+  - The client's file name is cut to the text after the last `/` or `\`, and the extension comes from that. An empty file or a wrong field name returns 400 `bad_request`, and a non-multipart body returns 400. A missing workspace returns 404 before the file is read. A workspace deleted mid-upload (foreign-key error) returns 404.
+  - `@fastify/multipart` is registered inside a plugin scope with `app.register`, so only the document routes parse multipart bodies.
+  - The test that checks the rollback adds a `CHECK (false)` constraint to `jobs` in the test database for a moment, and drops it in `finally`.
+  - The step's Finish says to commit; AGENTS.md forbids it, so everything is left uncommitted.
+- **Plan files changed:** None.
+- **README:** Updated the status block (now S01 to S10), § Repository layout (`apps/api`) and § Testing and evals.
+- **Architecture impact:** None; matches § Data model (deleting a document: one transaction, cascade, orphaned entities, then the file), § How it works (Fastify saves the file, records it and queues an `ingest` job) and § Local-only access (the security hook covers the new routes).
+- **Notes for later steps:**
+  - `enqueueJob(client, wid, kind, payload)` takes the caller's transaction client and sends `NOTIFY jobs`. S15 and S11 reuse it for `run` and `resume`.
+  - Deleting a document does not touch its `ingest` job. The S11/S12 worker must stop without error when the document is gone (architecture, § Data model).
+  - Temporary files are named `.incoming-<random>` in the workspace folder. A crash can leave one behind; nothing sweeps them.
