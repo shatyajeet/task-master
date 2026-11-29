@@ -3,10 +3,9 @@
 import asyncio
 import time
 
-from conftest import get_events, get_job, make_job, make_run, make_workspace, wait_until
-
 from app.jobs import Jobs
 from app.worker import Worker
+from tests.conftest import get_events, get_job, make_job, make_run, make_workspace, wait_until
 
 
 async def test_concurrent_claims_never_return_the_same_job(db, settings):

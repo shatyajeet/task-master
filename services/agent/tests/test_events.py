@@ -3,11 +3,11 @@
 import asyncio
 import time
 
-from conftest import get_events, make_run, make_workspace
 from psycopg import AsyncConnection
 
 from app import events
 from app.events import TextBuffer
+from tests.conftest import get_events, make_run, make_workspace
 
 
 async def test_100_concurrent_appends_get_seqs_1_to_100(db):

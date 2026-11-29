@@ -1,9 +1,9 @@
 ---
 step: S13
 title: "Stub LLM and entity extraction"
-status: not-started
-started:
-completed:
+status: done
+started: 2026-11-29
+completed: 2026-11-29
 ---
 
 # S13 · Stub LLM and entity extraction

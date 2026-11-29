@@ -1,6 +1,6 @@
 import asyncio
 
-from conftest import TOKEN, call
+from tests.conftest import TOKEN, call
 
 
 async def test_health_needs_no_token(app):

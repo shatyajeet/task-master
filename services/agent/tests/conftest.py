@@ -97,14 +97,34 @@ class _TestEnv(BaseSettings):
 TEST_DATABASE_URL = _TestEnv().test_database_url
 
 
+@pytest.fixture(scope="session")
+def _stub_server():
+    """The stub LLM, started once in this process on a free port."""
+    from tests.stub_llm import run_in_thread
+
+    server = run_in_thread()
+    yield server
+    server.stop()
+
+
 @pytest.fixture
-def settings():
-    """Short timeouts, so the worker tests run in seconds."""
+def stub_llm(_stub_server):
+    """The stub LLM with an empty script and a request count of 0. Use `.set_script(rules)`."""
+    _stub_server.reset()
+    return _stub_server
+
+
+@pytest.fixture
+def settings(stub_llm):
+    """Short timeouts, so the worker tests run in seconds. The LLM is the stub."""
     from app.config import Settings
 
     return Settings(
         database_url=TEST_DATABASE_URL,
         internal_token=TOKEN,
+        llm_base_url=stub_llm.base_url,
+        llm_api_key="stub",
+        llm_model="stub",
         job_poll_seconds=0.2,
         job_lock_seconds=1,
         job_heartbeat_seconds=0.3,

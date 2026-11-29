@@ -11,10 +11,10 @@ from pathlib import Path
 
 import httpx
 import pytest
-from conftest import TOKEN, make_workspace
 
 from app import embeddings, ingest, jobs, ocr_client
 from app.chunking import chunk_pages
+from tests.conftest import TOKEN, make_workspace
 
 FIXTURES = Path(__file__).parent / "fixtures"
 HANDBOOK = Path(__file__).resolve().parents[3] / "evals" / "documents" / "handbook.md"

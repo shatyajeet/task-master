@@ -1,4 +1,4 @@
-"""The `ingest` job: pages, then chunks with embeddings, then (S13) entities, then `ready`.
+"""The `ingest` job: pages, then chunks with embeddings, then entities, then `ready`.
 
 Each stage commits, so a retry resumes where the last attempt stopped. Running twice is safe:
 pages are kept, and chunks are replaced. A document deleted during ingestion is not an error.
@@ -13,7 +13,7 @@ from psycopg import AsyncConnection
 from psycopg.errors import ForeignKeyViolation
 from psycopg.rows import DictRow
 
-from app import jobs, ocr_client
+from app import extraction, jobs, ocr_client
 from app.chunking import chunk_pages
 from app.config import Settings, get_settings
 from app.db import Database, fetch_all, fetch_one
@@ -123,8 +123,9 @@ async def _stage_chunks(db: Database, document: DictRow) -> None:
                 )
 
 
-async def _stage_extraction(db: Database, document: DictRow) -> None:
-    """Entities and relations from the chunks. Step S13 fills this in."""
+async def _stage_extraction(db: Database, settings: Settings, document: DictRow) -> None:
+    """Entities and relations from the chunks, through the LLM."""
+    await extraction.extract(db, document["id"], settings)
 
 
 async def _stage_ready(db: Database, document: DictRow) -> None:
@@ -156,7 +157,7 @@ async def ingest(
         if not await _stage_pages(db, settings, document, transport):
             return
         await _stage_chunks(db, document)
-        await _stage_extraction(db, document)
+        await _stage_extraction(db, settings, document)
         await _stage_ready(db, document)
     except ForeignKeyViolation:
         log.info("document %s was deleted during ingestion", document_id)
