@@ -18,7 +18,8 @@
     "test": "yarn workspaces foreach -Av run test",
     "typecheck": "yarn workspaces foreach -Av run typecheck",
     "evals": "node --env-file=.env scripts/py.mjs agent -m evals.runner",
-    "check:arch": "node scripts/check-architecture.mjs"
+    "check:arch": "node scripts/check-architecture.mjs",
+    "check:static": "node scripts/check-static.mjs"
   },
   "devDependencies": {
     "pg": "^8.23.1",

@@ -6,7 +6,7 @@ from collections import Counter
 
 import pypdfium2 as pdfium
 import pytest
-from conftest import DOCUMENTS, post_extract
+from conftest import DOCUMENTS, TOKEN, post_extract
 
 import app.extract as extract_module
 
@@ -19,7 +19,8 @@ def six_pages() -> bytes:
     from PIL import Image
 
     contract = pdfium.PdfDocument(DOCUMENTS / "contract.pdf")
-    first = contract[0].render(scale=200 / 72).to_pil().convert("RGB")
+    # pypdfium2's stubs say int, but a float scale (200 / 72) is what it accepts.
+    first = contract[0].render(scale=200 / 72).to_pil().convert("RGB")  # pyright: ignore[reportArgumentType]
     contract.close()
     invoice = Image.open(DOCUMENTS / "invoice-scan.png").convert("RGB")
     pages = [first, invoice] * 3
@@ -36,7 +37,7 @@ async def test_two_workers_give_the_same_reply_as_one(ocr_app, six_pages):
     assert two.status == 200, two.body
     assert [page["page"] for page in two.json()["pages"]] == [1, 2, 3, 4, 5, 6]
 
-    one_worker = create_app(Settings(ocr_workers=1, ocr_threads_per_worker=4))
+    one_worker = create_app(Settings(internal_token=TOKEN, ocr_workers=1, ocr_threads_per_worker=4))
     async with one_worker.router.lifespan_context(one_worker):
         one = await post_extract(one_worker, "six.pdf", six_pages)
     assert one.status == 200, one.body

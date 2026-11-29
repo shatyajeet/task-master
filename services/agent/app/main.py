@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app import ingest  # noqa: F401  (importing it registers the `ingest` job handler)
 from app.config import PORT, get_settings
 from app.db import Database
 from app.security import SecurityMiddleware

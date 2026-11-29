@@ -2,7 +2,7 @@
 
 TaskMaster is a single-user AI coworker that runs entirely on one Windows laptop. You create a workspace and add documents in most office formats. You then chat with an agent that searches them, follows the relationships between the people, projects and organizations they mention, drafts artifacts, and asks before it writes any file.
 
-> **Status: being built. Steps S01 to S11 of 25 are done.** The architecture is final and the build plan is written. Only the machine setup, `yarn doctor`, `yarn check:arch`, the database scripts, `yarn dev`, the bare web and agent services (a health check and the security checks, and in the web app a placeholder home page), the OCR service (document extraction, `POST /extract`), the API's workspace, thread and document upload and delete routes, the agent's job queue and worker lanes (they claim and run jobs, but no job handler exists yet), and the generator for the eval documents work so far; anything else in this README is marked *(planned, S<NN>)* with the step that builds it. To see how far the build has got, run:
+> **Status: being built. Steps S01 to S12 of 25 are done.** The architecture is final and the build plan is written. Only the machine setup, `yarn doctor`, `yarn check:arch`, the database scripts, `yarn dev`, the bare web and agent services (a health check and the security checks, and in the web app a placeholder home page), the OCR service (document extraction, `POST /extract`), the API's workspace, thread and document upload and delete routes, the agent's job queue and worker lanes, with the `ingest` job (it saves a document's pages, splits them into chunks and embeds them; entity extraction is not built yet), and the generator for the eval documents work so far; anything else in this README is marked *(planned, S<NN>)* with the step that builds it. To see how far the build has got, run:
 >
 > ```text
 > git grep -n "^status:" -- docs/build/steps
@@ -117,7 +117,7 @@ scripts/health.mjs             waits until all four services answer
 db/schema.sql                  the whole Postgres schema
 apps/web/                      the Next.js app so far: a placeholder home page, the CSP and Host check, the API client, a smoke test
 apps/api/                      the Fastify API so far: health check, security checks, workspaces, threads and documents
-services/agent/                the agent service so far: health check, security checks, the job queue and worker lanes
+services/agent/                the agent service so far: health and security checks, the job queue and worker lanes, ingestion (pages, chunks, embeddings)
 services/ocr/                  the OCR service: health and security checks, and POST /extract (LibreOffice, RapidOCR, 2 workers)
 evals/make_documents.py        generates the eval documents and their expected text
 evals/documents/               the generated corpus (Halvorsen Instruments) and its truth/ files
@@ -194,7 +194,7 @@ py -3.14 -m venv services\ocr\.venv
 services\ocr\.venv\Scripts\pip install --require-hashes -r services\ocr\requirements.txt -r services\ocr\requirements-dev.txt
 ```
 
-**5. Check, create the databases, and download the local models.** `yarn doctor`, `yarn db:reset` and the OCR warm-up work today, and the agent's warm-up is *(planned, S12)*:
+**5. Check, create the databases, and download the local models.** `yarn doctor`, `yarn db:reset` and both warm-ups work today:
 
 ```text
 yarn doctor
@@ -266,7 +266,7 @@ TaskMaster talks to models through one OpenAI-compatible client, so switching be
 
 ## Testing and evals
 
-Everything in this section is *(planned, S12 to S24)*, except what exists today: the generated eval documents (`node scripts/py.mjs ocr evals/make_documents.py` rewrites them identically), the `yarn check:arch` tests, the schema tests, the API tests (security, workspaces, threads and documents), the agent and OCR security tests, the agent's job queue and run event tests (against the test database), the OCR extraction tests (accuracy on the eval documents, limits, parallel workers; about 90 seconds, and they run LibreOffice), and the web smoke test (`node --test scripts/check-architecture.test.mjs`, `node --env-file=.env --test scripts/db.test.mjs`, `yarn test` and `yarn e2e`).
+Everything in this section is *(planned, S13 to S24)*, except what exists today: the generated eval documents (`node scripts/py.mjs ocr evals/make_documents.py` rewrites them identically), the `yarn check:arch` tests, the schema tests, the API tests (security, workspaces, threads and documents), the agent and OCR security tests, the agent's job queue, run event, chunking and ingestion tests (against the test database; ingestion uses the local embedding model, with OCR faked), the OCR extraction tests (accuracy on the eval documents, limits, parallel workers; about 90 seconds, and they run LibreOffice), and the web smoke test (`node --test scripts/check-architecture.test.mjs`, `node --env-file=.env --test scripts/db.test.mjs`, `yarn test` and `yarn e2e`).
 
 **Tests** never call a real model or the internet. They use a scripted, OpenAI-compatible stub model on `127.0.0.1:8099` and a separate `taskmaster_test` database.
 

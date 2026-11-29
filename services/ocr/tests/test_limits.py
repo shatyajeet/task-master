@@ -4,7 +4,7 @@ import time
 
 import pypdfium2 as pdfium
 import pytest
-from conftest import document, post_extract
+from conftest import TOKEN, document, post_extract
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -53,7 +53,7 @@ async def test_a_slow_conversion_times_out_and_leaves_no_libreoffice():
 
     before = soffice_pids()  # LibreOffice windows the user has open are not ours
     # A one-worker pool is enough: the conversion is killed before any page is rendered.
-    service = create_app(Settings(ocr_workers=1, ocr_timeout_seconds=0.001))
+    service = create_app(Settings(internal_token=TOKEN, ocr_workers=1, ocr_timeout_seconds=0.001))
     async with service.router.lifespan_context(service):
         for name in ("project-kestrel.docx", "budget.xlsx"):
             reply = await post_extract(service, name, document(name))

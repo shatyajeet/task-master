@@ -72,7 +72,7 @@ class ImagePages(PageSource):
         try:
             with Image.open(path) as image:
                 self.frames = getattr(image, "n_frames", 1)
-        except (OSError, Image.DecompressionBombError):
+        except OSError, Image.DecompressionBombError:
             raise ExtractError(422, "conversion_failed", "This image could not be read") from None
         self.count = self.frames
 

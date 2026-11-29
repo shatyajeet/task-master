@@ -1,6 +1,6 @@
 """Downloads RapidOCR's models into MODEL_CACHE_DIR and runs OCR once on a blank image.
 
-    node scripts/py.mjs ocr -m app.warmup
+node scripts/py.mjs ocr -m app.warmup
 """
 
 import time

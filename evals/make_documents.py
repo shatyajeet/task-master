@@ -28,6 +28,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 from pptx import Presentation
+from pptx.shapes.autoshape import Shape
 
 SEED = 20261128
 FONT_PATH = r"C:\Windows\Fonts\arial.ttf"
@@ -224,8 +225,11 @@ def make_pptx() -> None:
     truth: list[str] = []
     for title, bullets in SLIDES:
         slide = presentation.slides.add_slide(layout)
-        slide.shapes.title.text = title
-        body = slide.placeholders[1].text_frame
+        title_shape = slide.shapes.title
+        body_shape = slide.placeholders[1]
+        assert title_shape is not None and isinstance(body_shape, Shape)
+        title_shape.text = title
+        body = body_shape.text_frame
         body.text = bullets[0]
         for bullet in bullets[1:]:
             body.add_paragraph().text = bullet
@@ -242,6 +246,7 @@ def make_pptx() -> None:
 def make_xlsx(rng: random.Random) -> None:
     workbook = Workbook()
     sheet = workbook.active
+    assert sheet is not None  # a new workbook always has one sheet
     sheet.title = "Budget"
     rows = [list(BUDGET_HEADER)]
     for _ in range(BUDGET_DATA_ROWS):

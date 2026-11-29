@@ -74,9 +74,7 @@ async def call(app, path: str, *, host: str | None = f"127.0.0.1:{PORT}", token:
     return await _send_request(app, "GET", path, headers, b"")
 
 
-async def post_extract(
-    app, filename: str, data: bytes, *, token: str | None = TOKEN
-) -> Reply:
+async def post_extract(app, filename: str, data: bytes, *, token: str | None = TOKEN) -> Reply:
     """POST /extract with a multipart body: the field `filename`, then the field `file`."""
     boundary = uuid.uuid4().hex
     head = (
@@ -141,6 +139,6 @@ async def ocr_app():
     from app.config import Settings
     from app.main import create_app
 
-    service = create_app(Settings(ocr_workers=2, ocr_threads_per_worker=4))
+    service = create_app(Settings(internal_token=TOKEN, ocr_workers=2, ocr_threads_per_worker=4))
     async with service.router.lifespan_context(service):
         yield service

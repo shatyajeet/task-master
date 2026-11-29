@@ -1,9 +1,9 @@
 ---
 step: S12
 title: "Ingestion: pages, chunks and embeddings"
-status: not-started
-started:
-completed:
+status: done
+started: 2026-11-29
+completed: 2026-11-29
 ---
 
 # S12 · Ingestion: pages, chunks and embeddings
@@ -31,7 +31,7 @@ completed:
 - `chunk_pages(pages) -> list[Chunk(page, ordinal, text)]` does exactly this:
   1. Per page, normalize: `\r\n` and `\r` become `\n`; apply NFC; strip trailing spaces from each line; collapse 3 or more newlines to 2.
   2. Split into paragraphs on `\n\n`, and drop empty ones.
-  3. Pack greedily: join paragraphs with `\n\n` while the total is at most 1000 characters. A paragraph over 1000 characters is split at the last whitespace at or before position 1000, or hard-split at 1000 if there is none.
+  3. Pack greedily: join paragraphs with `\n\n` while the total is at most 1000 characters. A paragraph over 1000 characters is split at the last line break (`\n`) between positions 500 and 1000, or else at the last whitespace at or before position 1000, or else hard-split at 1000. (OCR pages have no blank lines, so a whole page is one paragraph, and the line-break rule keeps its lines whole.)
   4. Each new chunk on the same page, after the first, starts with the previous chunk's last 150 characters, cut back to begin at a whitespace boundary.
   5. Chunks never cross pages. `ordinal` numbers the chunks across the document, starting at 0.
 - `embeddings.py`:
