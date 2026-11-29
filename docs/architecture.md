@@ -1,8 +1,8 @@
 # TaskMaster: local architecture (v0)
 
-Status: proposed, revision 6, for review. No application code exists yet.
+Status: proposed, revision 7, for review. No application code exists yet.
 
-Revision 6 runs OCR on 2 pages at a time, which is measured to be 2.3 times faster. Revision 5 moved every component to its latest release as of 2026-11-28, including Postgres 19. It also settles the open decisions: entities are extracted at ingest, and every format except `.txt` and `.md` goes through OCR. Revision 4 removed Redis and Neo4j.
+Revision 7 adds pyright, a Python type checker, as a development tool run by `yarn check:static`. Revision 6 runs OCR on 2 pages at a time, which is measured to be 2.3 times faster. Revision 5 moved every component to its latest release as of 2026-11-28, including Postgres 19. It also settles the open decisions: entities are extracted at ingest, and every format except `.txt` and `.md` goes through OCR. Revision 4 removed Redis and Neo4j.
 
 TaskMaster v0 is a single-user AI coworker that runs on one laptop. You create a workspace, add documents of most office formats, and chat with an agent that searches them, follows relationships between the things they mention, writes artifacts, and asks before it changes a file.
 
@@ -268,6 +268,7 @@ Every component uses its latest stable release, checked on 2026-11-28 with winge
 | pypdfium2 | 5.15.2 | |
 | LibreOffice | 26.8.3 | The "Fresh" line; 26.2 support ends 2026-11-30 |
 | Ollama | 0.40.19 | Optional |
+| pyright | Latest stable when installed | Development tool only: a `devDependency` of the root `package.json`. `yarn check:static` runs it on all Python code. It never runs in the application. |
 | Visual Studio 2026 | 18.11.3 | Already installed; provides the C++ tools for pgvector |
 
 - Dependency files use ranges with these versions as the minimum, for example `^16.4.6` and `>=1.2.24,<2`. That way patch releases arrive on their own.
