@@ -7,8 +7,13 @@ model's arguments. Text from documents and web pages is wrapped in `<document_te
 
 A call is keyed by `(run_id, message_id, tool_call_id)` (G4). If `tool_calls` already holds a
 result for the key, that result is returned and the tool does not run again.
+
+Some calls need the user's approval first (`needs_approval`): every `write_file`, and a
+`fetch_url` of a URL that no `web_search` in the same run returned. The `approval` node asks, and
+the `tools` node returns `REJECTED` for such a call unless the user approved it.
 """
 
+import asyncio
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -21,6 +26,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 from app import graph_store, search, web
+from app import write_file as files
 from app.config import Settings
 from app.db import Database, fetch_all, fetch_one
 
@@ -30,7 +36,8 @@ WEB_PAGE_CHARS = 20000
 SUMMARY_LIMIT = 200  # contracts.md § Run events: a tool_end summary is at most 200 chars
 DETAIL_LIMIT = 500
 
-NOT_KNOWN_URL = "This URL did not come from a web search in this run."
+NEEDS_APPROVAL = frozenset({"write_file"})  # always; fetch_url only for a URL no search returned
+REJECTED = {"error": "rejected", "detail": "The user rejected this action."}
 
 
 @dataclass(frozen=True)
@@ -113,6 +120,22 @@ class SaveArtifactArgs(BaseModel):
     content: str = Field(max_length=200000, description="The artifact's text, in Markdown.")
 
 
+class WriteFileArgs(BaseModel):
+    path: str = Field(
+        min_length=1,
+        max_length=500,
+        description="A relative path inside the output folder, such as notes/summary.md.",
+    )
+    content: str = Field(
+        max_length=files.MAX_CONTENT_CHARS, description="The file's text. It is saved as UTF-8."
+    )
+
+    @field_validator("path")
+    @classmethod
+    def _relative_path(cls, value: str) -> str:
+        return files.check_path(value)  # a refused path fails before anyone is asked to approve
+
+
 # --- the tools ------------------------------------------------------------------------------
 
 
@@ -191,8 +214,7 @@ async def web_search(ctx: ToolContext, args: WebSearchArgs) -> dict[str, Any]:
 
 
 async def fetch_url(ctx: ToolContext, args: FetchUrlArgs) -> dict[str, Any]:
-    if not await _is_known_url(ctx, args.url):
-        return {"error": "approval_required", "detail": NOT_KNOWN_URL}  # step S18: an approval
+    # An unknown URL gets here only if the user approved it (see `needs_approval`).
     try:
         text = await web.extract(ctx.settings, args.url)
     except web.WebUnavailable as error:
@@ -202,15 +224,15 @@ async def fetch_url(ctx: ToolContext, args: FetchUrlArgs) -> dict[str, Any]:
     return {"url": args.url, "text": wrap("web_text", text[:WEB_PAGE_CHARS])}
 
 
-async def _is_known_url(ctx: ToolContext, url: str) -> bool:
+async def _is_known_url(db: Database, run_id: str, url: str) -> bool:
     """Did a `web_search` earlier in this run return exactly this URL?"""
-    async with ctx.db.connection() as conn:
+    async with db.connection() as conn:
         row = await fetch_one(
             conn,
             "SELECT 1 AS known FROM tool_calls WHERE run_id = %s AND name = 'web_search'"
             " AND jsonb_path_exists(result, '$.results[*] ? (@.url == $url)',"
             " jsonb_build_object('url', %s::text)) LIMIT 1",
-            (ctx.run_id, url),
+            (run_id, url),
         )
     return row is not None
 
@@ -228,6 +250,17 @@ async def save_artifact(ctx: ToolContext, args: SaveArtifactArgs) -> dict[str, A
         )
     assert row is not None  # INSERT ... RETURNING always returns its row
     return {"artifact_id": str(row["id"])}
+
+
+async def write_file(ctx: ToolContext, args: WriteFileArgs) -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(
+            files.write_file, ctx.settings.write_dir, args.path, args.content, ctx.tool_call_id
+        )
+    except files.PathRejected as error:
+        return {"error": "invalid_path", "detail": str(error)}
+    except OSError as error:
+        return {"error": "write_failed", "detail": error.strerror or "The file was not written."}
 
 
 @dataclass
@@ -292,6 +325,13 @@ ALL_TOOLS = [
         SaveArtifactArgs,
         save_artifact,
     ),
+    Tool(
+        "write_file",
+        "Write a text file in the user's output folder, replacing any file at that path. The"
+        " user must approve each call. Use it only when the user asks for a file.",
+        WriteFileArgs,
+        write_file,
+    ),
 ]
 TOOLS_BY_NAME = {tool.name: tool for tool in ALL_TOOLS}
 
@@ -315,6 +355,27 @@ def calls_of(message: AIMessage) -> list[Call]:
         if call["id"]
     )
     return calls
+
+
+async def needs_approval(db: Database, offered: list[Tool], call: Call, run_id: str) -> bool:
+    """Does this call need the user's approval before it runs?
+
+    Only a call that would run can need it: its tool is offered and its arguments are valid. Any
+    other call gets an error result without running, so there is nothing to approve. This only
+    reads, so it gives the same answer when the `approval` node reruns after the interrupt.
+    """
+    if call.args_error is not None or call.name not in NEEDS_APPROVAL | {"fetch_url"}:
+        return False
+    tool = next((tool for tool in offered if tool.name == call.name), None)
+    if tool is None:
+        return False
+    try:
+        args = tool.args.model_validate(call.args)
+    except ValidationError:
+        return False
+    if isinstance(args, FetchUrlArgs):
+        return not await _is_known_url(db, run_id, args.url)
+    return True
 
 
 def _validation_detail(error: ValidationError) -> str:
@@ -387,6 +448,8 @@ def summarize(name: str, args: dict[str, Any], result: dict[str, Any]) -> str:
         text = f"{name}: {urlsplit(str(result.get('url', ''))).hostname or ''}"
     elif name == "save_artifact":
         text = f'{name}: saved "{args.get("title", "")}"'
+    elif name == "write_file":
+        text = f"{name}: wrote {result.get('path', '')}"
     else:
         text = name
     return text[:SUMMARY_LIMIT]

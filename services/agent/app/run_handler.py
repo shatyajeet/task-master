@@ -218,12 +218,15 @@ class _RunWriter:
         messages = update.get("messages", []) if isinstance(update, dict) else []
         if node == "agent":
             self.last_ai = last_ai_message(messages) or self.last_ai
-        elif node == "approval" and self.last_ai is not None and tools.calls_of(self.last_ai):
-            await self.buffer.flush()
-            async with self._transaction():
-                for call in tools.calls_of(self.last_ai):
-                    data = {"tool_call_id": call.id, "name": call.name, "args": call.args}
-                    await self._append("tool_start", data)
+        elif node == "approval" and self.last_ai is not None:
+            rejected = _rejected_calls(update, self.last_ai)
+            calls = [call for call in tools.calls_of(self.last_ai) if call.id not in rejected]
+            if calls:
+                await self.buffer.flush()
+                async with self._transaction():
+                    for call in calls:
+                        data = {"tool_call_id": call.id, "name": call.name, "args": call.args}
+                        await self._append("tool_start", data)
         elif node == "tools":
             results = [message for message in messages if isinstance(message, ToolMessage)]
             if results:
@@ -320,6 +323,17 @@ class _RunWriter:
             await self.buffer.flush()
         except Exception:
             log.exception("could not store buffered text for run %s", self.run["id"])
+
+
+def _rejected_calls(update: Any, ai: AIMessage) -> set[str]:
+    """The IDs of the calls the user rejected, from the `approval` node's update. They never start:
+    the `tools` node answers them with a `rejected` result."""
+    approval = update.get("approval") if isinstance(update, dict) else None
+    if not isinstance(approval, dict) or approval.get("message_id") != ai.id:
+        return set()
+    if approval.get("approve") is True:
+        return set()
+    return set(approval.get("tool_call_ids", []))
 
 
 LIMIT_MESSAGES = {

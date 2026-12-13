@@ -13,14 +13,25 @@ import contextlib
 import logging
 from collections.abc import Sequence
 
+from app import events
 from app import jobs as jobs_module
 from app.config import Settings
-from app.db import Database
+from app.db import Database, fetch_one
 from app.jobs import Job, Jobs
 
 log = logging.getLogger("taskmaster.agent.worker")
 
 LANES: tuple[tuple[str, ...], ...] = (("ingest",), ("run", "resume"))
+
+EXPIRE_ONE_RUN = """
+UPDATE runs SET status='expired', finished_at=now()
+WHERE id = (SELECT id FROM runs
+            WHERE status='awaiting_approval'
+              AND approval_requested_at < now() - make_interval(secs=>%(timeout)s)
+            ORDER BY approval_requested_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
+  AND status='awaiting_approval'
+RETURNING id, workspace_id
+"""
 
 DELETE_OLD_EVENTS = """
 DELETE FROM run_events WHERE run_id IN
@@ -28,8 +39,23 @@ DELETE FROM run_events WHERE run_id IN
 """
 
 
-async def expire_runs(db: Database, settings: Settings) -> None:
-    """Move runs that waited too long for approval to `expired`. Step S18 fills this in."""
+async def expire_runs(db: Database, settings: Settings) -> int:
+    """Move runs that waited too long for approval to `expired`, one transaction per run.
+
+    Each run gets its `expired` event in the same transaction as its new status. A run that
+    Fastify approves or cancels at the same moment is either locked (skipped this pass) or no
+    longer `awaiting_approval`, so only one of them wins. Returns how many runs expired.
+    """
+    expired = 0
+    while True:
+        async with db.connection() as conn:
+            run = await fetch_one(
+                conn, EXPIRE_ONE_RUN, {"timeout": settings.approval_timeout_seconds}
+            )
+            if run is None:
+                return expired
+            await events.append(conn, run["workspace_id"], run["id"], "expired", {})
+        expired += 1
 
 
 class Worker:

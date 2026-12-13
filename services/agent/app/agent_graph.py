@@ -8,7 +8,13 @@ start -> agent --no tool calls--> end
 
 The graph is checkpointed to Postgres (schema `langgraph`) by `AsyncPostgresSaver`, keyed by the
 thread's ID, so a thread's history lives in its checkpoint. `tools` runs each call once (see
-`app.tools`); `approval` passes through for now: step S18 fills it in.
+`app.tools`).
+
+`approval` pauses the graph with `interrupt` when a call needs the user's approval, and stores
+the answer in the state key `approval`. The run is then `awaiting_approval`; a `resume` job
+continues it with the decision, which may come from a new process, since the pause is in the
+checkpoint. `tools` returns a `rejected` result for every call that needed approval and did not
+get it.
 """
 
 import json
@@ -20,6 +26,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import interrupt
 from psycopg import AsyncConnection
 from psycopg.rows import DictRow, dict_row
 from psycopg_pool import AsyncConnectionPool
@@ -44,6 +51,12 @@ class LimitReached(Exception):
     def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
+
+
+class AgentState(MessagesState, total=False):
+    # The user's answer for one AI message's calls: `{message_id, approve, tool_call_ids}`, where
+    # `tool_call_ids` are the calls the user was asked about.
+    approval: dict[str, Any]
 
 
 def run_config(settings: Settings, thread_id, workspace_id, run_id) -> RunnableConfig:
@@ -109,7 +122,7 @@ class AgentGraph:
         await self._pool.close()
 
     def _build(self) -> StateGraph:
-        builder = StateGraph(MessagesState)
+        builder = StateGraph(AgentState)
         builder.add_node("agent", self._agent)
         builder.add_node("approval", self._approval)
         builder.add_node("tools", self._tools)
@@ -164,12 +177,42 @@ class AgentGraph:
             return "approval"
         return END
 
-    @staticmethod
-    async def _approval(state: MessagesState) -> dict[str, Any]:
-        return {}  # step S18: interrupt when a call needs approval
+    async def _approval(self, state: AgentState, config: RunnableConfig) -> dict[str, Any]:
+        """Pause for the user if any call of the last `AIMessage` needs approval.
 
-    async def _tools(self, state: MessagesState, config: RunnableConfig) -> dict[str, Any]:
-        """Run each call of the last `AIMessage` in order, or return its saved result."""
+        LangGraph reruns this node from the top when the run resumes, so nothing before
+        `interrupt` may have a side effect. `needs_approval` only reads, and nothing it reads can
+        change while the run waits, so the rerun asks about the same calls.
+        """
+        ai = last_ai_message(state["messages"])
+        if ai is None or ai.id is None:
+            return {}
+        run_id = config.get("configurable", {})["run_id"]  # set by run_config
+        offered = tools.tools_for(self.settings)
+        pending = [
+            call
+            for call in tools.calls_of(ai)
+            if await tools.needs_approval(self.db, offered, call, run_id)
+        ]
+        if not pending:
+            return {}
+        decision = interrupt(
+            {
+                "tool_calls": [
+                    {"tool_call_id": call.id, "name": call.name, "args": call.args}
+                    for call in pending
+                ]
+            }
+        )
+        approve = isinstance(decision, dict) and decision.get("approve") is True
+        asked = [call.id for call in pending]
+        return {"approval": {"message_id": ai.id, "approve": approve, "tool_call_ids": asked}}
+
+    async def _tools(self, state: AgentState, config: RunnableConfig) -> dict[str, Any]:
+        """Run each call of the last `AIMessage` in order, or return its saved result.
+
+        A call that needs approval runs only if the user approved this message's calls.
+        """
         ai = last_ai_message(state["messages"])
         if ai is None:
             return {}
@@ -177,6 +220,11 @@ class AgentGraph:
             raise RuntimeError("the AI message has no ID")  # add_messages gives every message one
         ids = config.get("configurable", {})  # set by run_config
         offered = tools.tools_for(self.settings)
+        decision = state.get("approval") or {}
+        if decision.get("message_id") == ai.id:
+            asked, approved = set(decision.get("tool_call_ids", [])), decision.get("approve")
+        else:
+            asked, approved = set(), False
         results: list[ToolMessage] = []
         for call in tools.calls_of(ai):
             await self._check_cancelled(ids["run_id"])
@@ -189,7 +237,14 @@ class AgentGraph:
                 message_id=ai.id,
                 tool_call_id=call.id,
             )
-            result = await tools.call_tool(context, call, offered)
+            # Checked again here, so a call the approval node did not ask about cannot run.
+            needs = call.id in asked or await tools.needs_approval(
+                self.db, offered, call, ids["run_id"]
+            )
+            if needs and not (approved is True and call.id in asked):
+                result = dict(tools.REJECTED)
+            else:
+                result = await tools.call_tool(context, call, offered)
             results.append(
                 ToolMessage(
                     json.dumps(result, ensure_ascii=False),

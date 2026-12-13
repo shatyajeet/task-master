@@ -342,7 +342,7 @@ async def test_argument_rules(agent, db, name, args, detail_start):
 async def test_unknown_tools_and_unreadable_arguments(agent, db):
     wid, tid = await make_thread(db)
     run_id = await make_running_run(db, wid, tid)
-    message = ai_message(("write_file", {"path": "a.txt", "content": "x"}))
+    message = ai_message(("delete_everything", {"path": "a.txt"}))
     message.invalid_tool_calls = [
         {
             "id": "tc-bad",
@@ -380,6 +380,7 @@ def test_tool_schemas():
         "web_search",
         "fetch_url",
         "save_artifact",
+        "write_file",
     ]
     for schema in schemas.values():
         assert schema["description"]

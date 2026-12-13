@@ -1,9 +1,9 @@
 ---
 step: S18
 title: "Approval, `write_file` and expiry"
-status: not-started
-started:
-completed:
+status: done
+started: 2026-12-13
+completed: 2026-12-13
 ---
 
 # S18 · Approval, `write_file` and expiry
