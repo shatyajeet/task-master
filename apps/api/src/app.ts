@@ -2,11 +2,13 @@ import cors from "@fastify/cors";
 import Fastify from "fastify";
 import type { FastifyInstance } from "fastify";
 import type pg from "pg";
+import { createAgentClient } from "./agentClient.ts";
 import { WEB_ORIGIN } from "./config.ts";
 import type { Config } from "./config.ts";
 import { createPool } from "./db.ts";
 import { registerErrors } from "./errors.ts";
 import { registerDocumentRoutes } from "./routes/documents.ts";
+import { registerSearchRoutes } from "./routes/search.ts";
 import { registerThreadRoutes } from "./routes/threads.ts";
 import { registerWorkspaceRoutes } from "./routes/workspaces.ts";
 import { registerSecurity } from "./security.ts";
@@ -55,6 +57,10 @@ export async function buildApp(config: Config): Promise<FastifyInstance> {
   registerWorkspaceRoutes(app, config.uploadDir);
   registerDocumentRoutes(app, config.uploadDir);
   registerThreadRoutes(app);
+  registerSearchRoutes(
+    app,
+    createAgentClient({ baseUrl: config.agentUrl, token: config.internalToken, timeoutMs: config.agentTimeoutMs }),
+  );
 
   return app;
 }

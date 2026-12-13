@@ -309,3 +309,25 @@ Template:
   - Tests get the stub from the `stub_llm` fixture (`.set_script(rules)`, `.request_count`, `.base_url`), and `settings` already points at it. `chat_model(settings)` takes the settings explicitly.
   - Extraction only saves relations whose entities were listed in the same batch. An entity with no relation is deleted by `_stage_ready`, so it is not in the graph.
   - A script rule matches the last message only, so S16 rules for a tool-call loop must key on text in it (for example a tool result), or be swapped with `/__script` between steps.
+
+### S14 · Search and graph (2026-12-13)
+
+- **Built:** The agent's `search()` (the step's SQL with `hnsw.iterative_scan = strict_order`, top 5 from `ready` documents) and `graph()` (exact, then up to 3 partial start entities, the fixed `WITH RECURSIVE` walk, sorted by depth then id, at most 50), served as `POST /search` and `POST /graph`. The API's `GET /workspaces/:wid/search` and `GET /workspaces/:wid/graph` call them through `agentClient.ts`. The agent suite has 104 tests (13 new), the API 38 (9 new); `check:arch` and `check:static` pass. A real `app.serve` answered both routes with 200 and 401 without a token, and was stopped.
+- **Key files:** [search.py](../../services/agent/app/search.py), [graph_store.py](../../services/agent/app/graph_store.py), [main.py](../../services/agent/app/main.py), [test_search.py](../../services/agent/tests/test_search.py), [test_graph_store.py](../../services/agent/tests/test_graph_store.py), [agentClient.ts](../../apps/api/src/agentClient.ts), [search.ts](../../apps/api/src/routes/search.ts), [config.ts](../../apps/api/src/config.ts), [search.test.ts](../../apps/api/test/search.test.ts)
+- **Commands:** No new commands. Resolved: undici 8.14.1 (devDependency of `apps/api`; Node 26 bundles 8.12.4).
+- **Deviations:**
+  - **The API graph route is built here.** The step names only `search.ts`, but contracts.md lists `GET /workspaces/:wid/graph` and no later step builds it. Both routes are in `routes/search.ts`.
+  - **Lengths and 404.** `?q=` is 1 to 1000 characters and `?entity=` 1 to 200 (the entity name limit, and S17's `query_graph` limit); the agent's pydantic models check the same, and answer 422 otherwise. A missing or malformed workspace returns 404 before the agent is called, as the thread routes do; contracts.md lists no 404 for these routes.
+  - **Agent errors.** A network error, the 10 s timeout, a 5xx or an unreadable body become 502 `agent_unavailable`. Any other non-2xx (a 4xx means the API sent a bad request) becomes 500 `internal`. `Config` gained `agentUrl` (default `http://127.0.0.1:8000`), `internalToken` (required, start-up fails without it) and `agentTimeoutMs`; the 10 s is the constant `AGENT_TIMEOUT_MS` in `config.ts`, because contracts.md names no variable for it. Tests set it to 300 ms.
+  - **Graph `entities`** holds the start entities and both ends of every returned relation, ordered by name then id. The contract names the fields, not which entities. A start entity with no relation is still returned.
+  - Partial matches use `strpos`, not `LIKE`, so `%` and `_` in the user's text are plain characters. Two lines of the fixed walk query are wrapped differently to fit ruff's 100 characters; the SQL is the same.
+  - `agentClient.ts` uses Node's built-in `fetch`, so `undici` stays a test-only dependency: MockAgent set with `setGlobalDispatcher` also intercepts the built-in `fetch` (checked first in a scratch script).
+  - Agent tests reuse `FakeOcr` and `make_document` from `test_ingest.py`, and `test_graph_store.py` reuses `ingest_text` from `test_search.py`. `project-kestrel.docx` is ingested "as text" by having the fake OCR return its truth text. Graph tests save entities through the real `extraction.extract()` with the stub scripted. Extra tests: the 5-result limit, an empty workspace, a `failed` document, the walk in both directions, partial matches, the 50-relation limit, a document not `ready`, and the agent routes over `httpx.ASGITransport`.
+  - The step's Finish says to commit; AGENTS.md forbids it, so everything is left uncommitted.
+- **Plan files changed:** None.
+- **README:** Updated the status block (now S01 to S14), § Repository layout (`apps/api`, `services/agent`) and § Testing and evals (planned range now S15 to S24).
+- **Architecture impact:** None; matches § Knowledge graph (one fixed, parameterized `WITH RECURSIVE` query, both directions, up to 2 hops, within a workspace), the `search_documents` row (top 5 chunks with page numbers) and § Local-only access (`X-Internal-Token` on agent calls; the security hook covers the new API routes). `undici` was already in `allowed-dependencies.json`.
+- **Notes for later steps:**
+  - S17's tools can call `search.search(db, wid, query)` and `graph_store.graph(db, wid, entity)` directly. Relation rows carry `source_id` and `target_id`; look names up in `entities`.
+  - IDs come back as `uuid.UUID` from Python; FastAPI turns them into strings.
+  - API tests that mock the agent build their own app with `AGENT_URL` and `INTERNAL_TOKEN` set, and swap the global dispatcher back in `afterEach`.

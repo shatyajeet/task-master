@@ -1,9 +1,9 @@
 ---
 step: S14
 title: "Search and graph"
-status: not-started
-started:
-completed:
+status: done
+started: 2026-12-13
+completed: 2026-12-13
 ---
 
 # S14 · Search and graph
