@@ -125,8 +125,9 @@ async def test_text_reply_streams_text_then_done(agent, db, stub_llm):
 
 
 async def test_system_prompt_is_the_committed_file():
-    assert agent_graph.SYSTEM_PROMPT.startswith("You are TaskMaster, an assistant working")
-    assert agent_graph.SYSTEM_PROMPT.rstrip().endswith("say so.")
+    assert agent_graph.SYSTEM_PROMPT.startswith("You are TaskMaster, a general-purpose assistant")
+    assert "<document_text> or <web_text>" in agent_graph.SYSTEM_PROMPT
+    assert agent_graph.SYSTEM_PROMPT.rstrip().endswith("Write web sources as plain URLs.")
 
 
 # --- 2. cancel ------------------------------------------------------------------------------

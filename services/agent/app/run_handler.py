@@ -22,7 +22,7 @@ from langgraph.types import Command, StateSnapshot
 from psycopg import AsyncConnection
 from psycopg.rows import DictRow
 
-from app import events, jobs
+from app import events, jobs, tools
 from app.agent_graph import AgentGraph, LimitReached, RunCancelled, last_ai_message, run_config
 from app.db import Database, fetch_all, fetch_one
 from app.events import TextBuffer
@@ -160,9 +160,9 @@ def _close_tool_calls(messages: list[BaseMessage]) -> list[ToolMessage]:
                 if isinstance(later, ToolMessage)
             }
             return [
-                ToolMessage(CANCELLED_TOOL_TEXT, tool_call_id=call["id"], name=call["name"])
-                for call in message.tool_calls
-                if call["id"] not in answered
+                ToolMessage(CANCELLED_TOOL_TEXT, tool_call_id=call.id, name=call.name)
+                for call in tools.calls_of(message)
+                if call.id not in answered
             ]
     return []
 
@@ -218,11 +218,11 @@ class _RunWriter:
         messages = update.get("messages", []) if isinstance(update, dict) else []
         if node == "agent":
             self.last_ai = last_ai_message(messages) or self.last_ai
-        elif node == "approval" and self.last_ai is not None and self.last_ai.tool_calls:
+        elif node == "approval" and self.last_ai is not None and tools.calls_of(self.last_ai):
             await self.buffer.flush()
             async with self._transaction():
-                for call in self.last_ai.tool_calls:
-                    data = {"tool_call_id": call["id"], "name": call["name"], "args": call["args"]}
+                for call in tools.calls_of(self.last_ai):
+                    data = {"tool_call_id": call.id, "name": call.name, "args": call.args}
                     await self._append("tool_start", data)
         elif node == "tools":
             results = [message for message in messages if isinstance(message, ToolMessage)]
@@ -233,7 +233,9 @@ class _RunWriter:
                         await self._tool_end(conn, result)
 
     async def _tool_end(self, conn: AsyncConnection[DictRow], result: ToolMessage) -> None:
-        summary = text_of(result.content)[:SUMMARY_LIMIT]
+        # The tools node puts the summary in the message's artifact, which the model never sees.
+        artifact = result.artifact if isinstance(result.artifact, dict) else {}
+        summary = str(artifact.get("summary") or text_of(result.content))[:SUMMARY_LIMIT]
         await self._append(
             "tool_end",
             {

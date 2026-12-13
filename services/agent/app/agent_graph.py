@@ -7,14 +7,15 @@ start -> agent --no tool calls--> end
 ```
 
 The graph is checkpointed to Postgres (schema `langgraph`) by `AsyncPostgresSaver`, keyed by the
-thread's ID, so a thread's history lives in its checkpoint. `approval` and `tools` pass through for
-now: steps S17 and S18 fill them in.
+thread's ID, so a thread's history lives in its checkpoint. `tools` runs each call once (see
+`app.tools`); `approval` passes through for now: step S18 fills it in.
 """
 
+import json
 from pathlib import Path
 from typing import Any
 
-from langchain_core.messages import AIMessage, SystemMessage, trim_messages
+from langchain_core.messages import AIMessage, SystemMessage, ToolMessage, trim_messages
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.graph import END, START, MessagesState, StateGraph
@@ -23,12 +24,12 @@ from psycopg import AsyncConnection
 from psycopg.rows import DictRow, dict_row
 from psycopg_pool import AsyncConnectionPool
 
+from app import tools
 from app.config import Settings
 from app.db import Database, fetch_one
 from app.llm import chat_model
 
 SYSTEM_PROMPT = (Path(__file__).parent / "prompts" / "system.md").read_text("utf-8")
-TOOLS: list[Any] = []  # step S17 adds the tools
 HISTORY_MESSAGES = 30  # the LLM sees at most this many of the thread's latest messages
 SAVER_POOL_SIZE = 4
 
@@ -128,7 +129,8 @@ class AgentGraph:
             start_on="human",
             include_system=False,
         )
-        model = chat_model(self.settings).bind_tools(TOOLS)
+        offered = [tool.schema() for tool in tools.tools_for(self.settings)]
+        model = chat_model(self.settings).bind_tools(offered)
         reply = await model.ainvoke([SystemMessage(SYSTEM_PROMPT), *history])
         return {"messages": [reply]}
 
@@ -146,10 +148,19 @@ class AgentGraph:
                 raise LimitReached("llm_call_limit")
             await conn.execute("UPDATE runs SET llm_calls = llm_calls + 1 WHERE id = %s", (run_id,))
 
+    async def _check_cancelled(self, run_id: str) -> None:
+        """Before every tool call: stop if the user asked to cancel the run."""
+        async with self.db.connection() as conn:
+            run = await fetch_one(
+                conn, "SELECT cancel_requested_at FROM runs WHERE id = %s", (run_id,)
+            )
+        if run is None or run["cancel_requested_at"] is not None:
+            raise RunCancelled()
+
     @staticmethod
     def _route(state: MessagesState) -> str:
         last = state["messages"][-1]
-        if isinstance(last, AIMessage) and last.tool_calls:
+        if isinstance(last, AIMessage) and (last.tool_calls or last.invalid_tool_calls):
             return "approval"
         return END
 
@@ -157,6 +168,35 @@ class AgentGraph:
     async def _approval(state: MessagesState) -> dict[str, Any]:
         return {}  # step S18: interrupt when a call needs approval
 
-    @staticmethod
-    async def _tools(state: MessagesState) -> dict[str, Any]:
-        return {}  # step S17: run each call, or return its saved result
+    async def _tools(self, state: MessagesState, config: RunnableConfig) -> dict[str, Any]:
+        """Run each call of the last `AIMessage` in order, or return its saved result."""
+        ai = last_ai_message(state["messages"])
+        if ai is None:
+            return {}
+        if ai.id is None:
+            raise RuntimeError("the AI message has no ID")  # add_messages gives every message one
+        ids = config.get("configurable", {})  # set by run_config
+        offered = tools.tools_for(self.settings)
+        results: list[ToolMessage] = []
+        for call in tools.calls_of(ai):
+            await self._check_cancelled(ids["run_id"])
+            context = tools.ToolContext(
+                db=self.db,
+                settings=self.settings,
+                workspace_id=ids["workspace_id"],
+                thread_id=ids["thread_id"],
+                run_id=ids["run_id"],
+                message_id=ai.id,
+                tool_call_id=call.id,
+            )
+            result = await tools.call_tool(context, call, offered)
+            results.append(
+                ToolMessage(
+                    json.dumps(result, ensure_ascii=False),
+                    tool_call_id=call.id,
+                    name=call.name,
+                    status="error" if "error" in result else "success",
+                    artifact={"summary": tools.summarize(call.name, call.args, result)},
+                )
+            )
+        return {"messages": results}

@@ -114,9 +114,26 @@ def stub_llm(_stub_server):
     return _stub_server
 
 
+@pytest.fixture(scope="session")
+def _fake_tavily_server():
+    """The fake Tavily, started once in this process on a free port."""
+    from tests.fake_tavily import run_in_thread
+
+    server = run_in_thread()
+    yield server
+    server.stop()
+
+
 @pytest.fixture
-def settings(stub_llm):
-    """Short timeouts, so the worker tests run in seconds. The LLM is the stub."""
+def fake_tavily(_fake_tavily_server):
+    """The fake Tavily with no pages, no requests and no failure. Use `.set_pages(pages)`."""
+    _fake_tavily_server.reset()
+    return _fake_tavily_server
+
+
+@pytest.fixture
+def settings(stub_llm, fake_tavily):
+    """Short timeouts, so the worker tests run in seconds. The LLM and Tavily are fakes."""
     from app.config import Settings
 
     return Settings(
@@ -125,6 +142,9 @@ def settings(stub_llm):
         llm_base_url=stub_llm.base_url,
         llm_api_key="stub",
         llm_model="stub",
+        tavily_api_key="fake",
+        tavily_base_url=fake_tavily.base_url,
+        web_timeout_seconds=5,
         job_poll_seconds=0.2,
         job_lock_seconds=1,
         job_heartbeat_seconds=0.3,

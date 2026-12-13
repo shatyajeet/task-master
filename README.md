@@ -2,7 +2,7 @@
 
 TaskMaster is a single-user AI coworker that runs on one Windows laptop. You chat with a general-purpose agent that answers questions, drafts and plans, and researches on the web. Add documents in most office formats to a workspace, and it also searches them and follows the relationships between the people, projects and organizations they mention. It drafts artifacts, and asks before it writes any file or fetches a web page that no search returned.
 
-> **Status: being built. Steps S01 to S16 of 25 are done.** The architecture is final and the build plan is written. Only the machine setup, `yarn doctor`, `yarn check:arch`, the database scripts, `yarn dev`, the bare web and agent services (a health check and the security checks, and in the web app a placeholder home page), the OCR service (document extraction, `POST /extract`), the API's workspace, thread and document upload and delete routes, its run routes (start, cancel, approve) and the run event stream over SSE, the agent graph that answers runs (it streams the model's reply, keeps each thread's history in a Postgres checkpoint, stops a run on cancel, and enforces the 15-call and 10-minute limits; its tools and approvals come in S17 and S18), search and graph lookups (the API asks the agent, which searches a workspace's chunks by meaning and by keyword, and walks its knowledge graph), the agent's job queue and worker lanes, with the `ingest` job (it saves a document's pages, splits them into chunks, embeds them and extracts entities and relations through the LLM), the stub LLM that tests use, and the generator for the eval documents work so far; anything else in this README is marked *(planned, S<NN>)* with the step that builds it. To see how far the build has got, run:
+> **Status: being built. Steps S01 to S17 of 25 are done.** The architecture is final and the build plan is written. Only the machine setup, `yarn doctor`, `yarn check:arch`, the database scripts, `yarn dev`, the bare web and agent services (a health check and the security checks, and in the web app a placeholder home page), the OCR service (document extraction, `POST /extract`), the API's workspace, thread and document upload and delete routes, its run routes (start, cancel, approve) and the run event stream over SSE, the agent graph that answers runs (it streams the model's reply, keeps each thread's history in a Postgres checkpoint, stops a run on cancel, and enforces the 15-call and 10-minute limits) and its tools (document search, the knowledge graph, reading pages, web search and page fetching through Tavily, and saving artifacts; each call runs only once, even when a run is retried; `write_file` and approvals come in S18), search and graph lookups (the API asks the agent, which searches a workspace's chunks by meaning and by keyword, and walks its knowledge graph), the agent's job queue and worker lanes, with the `ingest` job (it saves a document's pages, splits them into chunks, embeds them and extracts entities and relations through the LLM), the stub LLM and the fake Tavily that tests use, and the generator for the eval documents work so far; anything else in this README is marked *(planned, S<NN>)* with the step that builds it. To see how far the build has got, run:
 >
 > ```text
 > git grep -n "^status:" -- docs/build/steps
@@ -30,7 +30,7 @@ TaskMaster is a single-user AI coworker that runs on one Windows laptop. You cha
 ## What it does
 
 - **A general assistant**: it answers from its own knowledge when that is enough, uses your documents when the question is about them, and the web for current or outside information. It says where each fact came from.
-- **Web research** *(planned, S17)*: `web_search` and `fetch_url` go through the Tavily API. Without a Tavily key, the agent works without the web.
+- **Web research**: `web_search` and `fetch_url` go through the Tavily API. Without a Tavily key, the agent works without the web.
 - **Workspaces** keep each project's documents, chats, knowledge graph and artifacts separate.
 - **Documents**: TXT, MD, PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, PNG, JPG and TIFF, up to 25 MB and 200 pages each.
   - Plain text and Markdown are read directly. Everything else goes through local OCR, including PDFs that already contain text, and spreadsheets.
@@ -91,9 +91,9 @@ flowchart LR
 | `query_graph` | Relations within 2 hops of an entity, with their source text | No |
 | `read_document` | One document's text, by page range | No |
 | `web_search` | Searches the web through Tavily: titles, URLs and short extracts | No |
-| `fetch_url` | One web page's main text, extracted by Tavily | Only for a URL that no search in the same run returned |
+| `fetch_url` | One web page's main text, extracted by Tavily | Only for a URL that no search in the same run returned *(planned, S18; until then such a fetch is refused)* |
 | `save_artifact` | Saves a draft inside TaskMaster | No |
-| `write_file` | Writes a file inside one configured folder | **Yes** |
+| `write_file` *(planned, S18)* | Writes a file inside one configured folder | **Yes** |
 
 ## Design principles
 
@@ -124,8 +124,9 @@ scripts/health.mjs             waits until all four services answer
 db/schema.sql                  the whole Postgres schema
 apps/web/                      the Next.js app so far: a placeholder home page, the CSP and Host check, the API client, a smoke test
 apps/api/                      the Fastify API so far: health check, security checks, workspaces, threads, documents, runs and their SSE event stream, search and graph
-services/agent/                the agent service so far: health and security checks, the job queue and worker lanes, ingestion (pages, chunks, embeddings, entity extraction), the LLM client, search and the graph walk, and the agent graph and run handler (streamed replies, cancel, limits; no tools yet)
+services/agent/                the agent service so far: health and security checks, the job queue and worker lanes, ingestion (pages, chunks, embeddings, entity extraction), the LLM client, search and the graph walk, the agent graph and run handler (streamed replies, cancel, limits), and its tools with the Tavily client (no `write_file` or approvals yet)
 services/agent/tests/stub_llm.py   the scripted stub LLM that tests use instead of a real model
+services/agent/tests/fake_tavily.py   a fake Tavily with fixed pages, so tests never reach the web
 services/ocr/                  the OCR service: health and security checks, and POST /extract (LibreOffice, RapidOCR, 2 workers)
 evals/make_documents.py        generates the eval documents and their expected text
 evals/documents/               the generated corpus (Halvorsen Instruments) and its truth/ files
@@ -245,7 +246,7 @@ All settings live in `.env` at the repository root, which is never committed. `.
 | Folders | `UPLOAD_DIR`, `WRITE_DIR` (the only folder `write_file` can write to), `MODEL_CACHE_DIR` |
 | Services | `INTERNAL_TOKEN`, `AGENT_URL`, `OCR_URL`, `SOFFICE_PATH` |
 | Model | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, and optionally `JUDGE_*` for eval judging |
-| Web *(planned, S17)* | `TAVILY_API_KEY` (empty turns the web tools off), `TAVILY_BASE_URL`, `WEB_TIMEOUT_SECONDS` (30) |
+| Web | `TAVILY_API_KEY` (empty turns the web tools off), `TAVILY_BASE_URL`, `WEB_TIMEOUT_SECONDS` (30) |
 | Limits | `RUN_LLM_CALL_LIMIT` (15), `RUN_TIME_LIMIT_SECONDS` (600), `APPROVAL_TIMEOUT_SECONDS` (86400) |
 | Jobs and events | `JOB_POLL_SECONDS`, `JOB_LOCK_SECONDS`, `JOB_HEARTBEAT_SECONDS`, `JOB_MAX_ATTEMPTS`, `RUN_EVENTS_TTL_SECONDS` |
 | OCR | `OCR_WORKERS` (2), `OCR_THREADS_PER_WORKER` (4), `OCR_TIMEOUT_SECONDS` (120) |
@@ -269,7 +270,7 @@ TaskMaster talks to models through one OpenAI-compatible client, so switching be
 | `LLM_API_KEY` | Your key | Any placeholder |
 | `LLM_MODEL` | The provider's model name, for example `openai/gpt-oss-120b` | For example `qwen3.5:4b` or `qwen3.5:9b` |
 
-- **The default is `openai/gpt-oss-120b` on Groq.** `.env.example` and the agent's built-in defaults switch to it *(planned, S17)*; until then, set the three values yourself.
+- **The default is `openai/gpt-oss-120b` on Groq.** `.env.example` and the agent's built-in defaults use it.
 
 - The model must support tool calling and JSON output.
 - Run `yarn evals` before relying on a new model. Its acceptance thresholds are in [S25](docs/build/steps/S25-real-model-acceptance.md).
@@ -278,7 +279,7 @@ TaskMaster talks to models through one OpenAI-compatible client, so switching be
 
 ## Testing and evals
 
-Everything in this section is *(planned, S17 to S24)*, except what exists today: the generated eval documents (`node scripts/py.mjs ocr evals/make_documents.py` rewrites them identically), the `yarn check:arch` tests, the schema tests, the API tests (security, workspaces, threads, documents, runs, the SSE stream and its listener, and search and graph with the agent mocked), the agent and OCR security tests, the agent's job queue, run event, chunking and ingestion tests (against the test database; ingestion uses the local embedding model, with OCR faked), the stub LLM and entity extraction tests (the LLM is scripted), the search and graph tests (on the eval documents), the agent graph and run tests (streaming, cancel, limits, history and retries, with the stub LLM), the OCR extraction tests (accuracy on the eval documents, limits, parallel workers; about 90 seconds, and they run LibreOffice), and the web smoke test (`node --test scripts/check-architecture.test.mjs`, `node --env-file=.env --test scripts/db.test.mjs`, `yarn test` and `yarn e2e`).
+Everything in this section is *(planned, S18 to S24)*, except what exists today: the generated eval documents (`node scripts/py.mjs ocr evals/make_documents.py` rewrites them identically), the `yarn check:arch` tests, the schema tests, the API tests (security, workspaces, threads, documents, runs, the SSE stream and its listener, and search and graph with the agent mocked), the agent and OCR security tests, the agent's job queue, run event, chunking and ingestion tests (against the test database; ingestion uses the local embedding model, with OCR faked), the stub LLM and entity extraction tests (the LLM is scripted), the search and graph tests (on the eval documents), the agent graph and run tests (streaming, cancel, limits, history and retries, with the stub LLM), the agent tool tests (the document tools, `save_artifact`, and each call running once) and web tool tests (against a fake Tavily), the OCR extraction tests (accuracy on the eval documents, limits, parallel workers; about 90 seconds, and they run LibreOffice), and the web smoke test (`node --test scripts/check-architecture.test.mjs`, `node --env-file=.env --test scripts/db.test.mjs`, `yarn test` and `yarn e2e`).
 
 **Tests** never call a real model or the internet. They use a scripted, OpenAI-compatible stub model and a separate `taskmaster_test` database. `yarn dev --e2e` runs the stub on `127.0.0.1:8099`; the agent's pytest suite starts its own copy on a free port.
 
@@ -313,7 +314,7 @@ v0 has no login, so the design assumes that **only you use this machine**. Withi
 - **LibreOffice opens uploaded files with your Windows permissions.** It runs with macros disabled, its own profile and a timeout, but you should still upload only documents you would open yourself.
 - **What leaves the laptop:**
   - With a hosted model, the text of your messages and of retrieved passages goes to that provider.
-  - With a Tavily key *(planned, S17)*, web search queries and fetched URLs go to Tavily. The agent never connects to a web page itself.
+  - With a Tavily key, web search queries and fetched URLs go to Tavily. The agent never connects to a web page itself.
   - With a local model and no Tavily key, nothing leaves the laptop.
   - OCR and embeddings always run locally.
 

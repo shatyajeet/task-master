@@ -18,9 +18,12 @@ class Settings(BaseSettings):
     model_cache_dir: Path = Path(r"C:\taskmaster-data\models")
     internal_token: str
     ocr_url: str = "http://127.0.0.1:8001"
-    llm_base_url: str = "http://localhost:11434/v1"
+    llm_base_url: str = "https://api.groq.com/openai/v1"
     llm_api_key: str = ""
-    llm_model: str = "qwen3.5:4b"
+    llm_model: str = "openai/gpt-oss-120b"
+    tavily_api_key: str = ""  # empty: the web tools are not offered
+    tavily_base_url: str = "https://api.tavily.com"
+    web_timeout_seconds: float = 30
     job_poll_seconds: float = 5
     job_lock_seconds: float = 60
     job_heartbeat_seconds: float = 20

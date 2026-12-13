@@ -1,9 +1,9 @@
 ---
 step: S17
 title: "Read-only tools, `save_artifact` and idempotency"
-status: not-started
-started:
-completed:
+status: done
+started: 2026-12-13
+completed: 2026-12-13
 ---
 
 # S17 · Read-only tools, `save_artifact` and idempotency
