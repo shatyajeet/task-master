@@ -331,3 +331,23 @@ Template:
   - S17's tools can call `search.search(db, wid, query)` and `graph_store.graph(db, wid, entity)` directly. Relation rows carry `source_id` and `target_id`; look names up in `entities`.
   - IDs come back as `uuid.UUID` from Python; FastAPI turns them into strings.
   - API tests that mock the agent build their own app with `AGENT_URL` and `INTERNAL_TOKEN` set, and swap the global dispatcher back in `afterEach`.
+
+### After S14 · Hybrid search (2026-12-13)
+
+- **Built:** `search()` is now hybrid, as architecture revision 8 describes: 20 nearest chunks by vector and 20 best by BM25 (k1 1.2, b 0.75, computed in SQL), keyword hits below half the best keyword score dropped, then reciprocal rank fusion (k 60), ties by chunk ID, top 5. One query, one transaction. `chunks` has a generated English `tsv` column with a GIN index. The agent suite has 118 tests (14 new); the API's 38 are unchanged and pass, as do the 4 schema tests, `check:arch` and `check:static`.
+- **Key files:** [search.py](../../services/agent/app/search.py), [schema.sql](../../db/schema.sql), [test_search.py](../../services/agent/tests/test_search.py)
+- **Commands:** `yarn db:reset --all` was run, so all three databases were recreated empty. No new commands.
+- **Deviations:**
+  - The new tests were written first. On the vector-only search, the 3 exact-value tests failed (the right invoice was not in the top 5 among 40 look-alike invoices); everything else passed. All pass on the hybrid search.
+  - `score` stays the cosine similarity, so results are in fused order but scores need not descend. S14's "scores descend" assertion was replaced with a range check, plus a test that `score` equals the cosine similarity.
+  - Lexemes are quoted for tsquery input by doubling quotes and backslashes in SQL, not with `quote_literal`, which writes backslashes as `E'...'` and tsquery cannot read that. The English parser was not seen to produce either character (checked on `O'Brien`, `C:\temp\x`, `it's`, `a\b`), so this is a safety net; a test feeds operators, quotes and backslashes.
+  - Measured on a scratch workspace of 5,000 chunks of about 800 characters, where every chunk holds every query word (a worst case for the keyword side): 250 to 730 ms per search, varying between runs on a busy machine. The plan uses the GIN index for keyword candidates and HNSW for vectors. Real text matches far fewer chunks.
+  - The test fixture caches embeddings by text, so the 43-document workspace is embedded once per test session.
+  - **Ties decide the order of an exact match.** When vector search misses a chunk that is first by keyword, both it and the first vector hit score 1/61, and the lower chunk ID (the older chunk) wins. With real embeddings and the 40 look-alike invoices, the right invoice ranked 1, 1 and 2 for the 3 exact-value queries when it was inserted first, and 2, 2 and 3 when inserted last. The architecture's "ties broken by chunk ID" was kept; breaking ties by keyword rank first would be an architecture change, to be weighed with S23's retrieval results.
+- **Plan files changed:** All agreed with the user. `contracts.md` § Internal HTTP: `POST /search` returns fused order, and `score` is the cosine similarity. `S14`: a note at the top of **Build** points here. `S23` and `S25`: Finish step 3 now asks for the retrieval results and whether to try a cross-encoder reranker.
+- **README:** Updated the status block (search by meaning and by keyword), § How it works (the tools table and a "Search" bullet under Postgres) and the "Left out" table (cross-encoder reranking).
+- **Architecture impact:** Agreed change in commit `ARCH: hybrid search (vector + BM25)` (revision 8, § Data, § Search, § Agent tools, § What was tested, § Left out of v0).
+- **Notes for later steps:**
+  - S17's `search_documents` calls `search.search()` unchanged; its inputs and outputs are the same.
+  - Tuning constants (`CANDIDATES`, `KEYWORD_CUTOFF`, `RRF_K`, `BM25_K1`, `BM25_B`) are at the top of `search.py`. The 0.5 cut-off was chosen after seeing one synthetic data set; S23's retrieval eval is the first independent check.
+  - A schema change means `yarn db:reset --all`, which empties the main database too (G3).

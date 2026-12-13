@@ -92,7 +92,7 @@ Every request needs the header `X-Internal-Token: <INTERNAL_TOKEN>`, compared in
 | Service | Route | Request | Response |
 | --- | --- | --- | --- |
 | Agent | `GET /health` | | `{"ok":true}` (no token needed) |
-| Agent | `POST /search` | `{workspace_id, query}` | `{results:[{chunk_id, document_id, filename, page, text, score}]}`, at most 5 |
+| Agent | `POST /search` | `{workspace_id, query}` | `{results:[{chunk_id, document_id, filename, page, text, score}]}`, at most 5, in hybrid (fused) order. `score` is the cosine similarity, so it need not descend. |
 | Agent | `POST /graph` | `{workspace_id, entity}` | `{entities:[{id,name,kind}], relations:[{id,source_id,target_id,type,document_id,filename,chunk_id,page,text}]}` |
 | OCR | `GET /health` | | `{"ok":true}` (no token needed) |
 | OCR | `POST /extract` | multipart field `file`, field `filename` | `{pages:[{page,text,confidence}]}`. Errors: 413 `too_large`, 415 `unsupported_type`, 422 `too_many_pages`, 422 `conversion_failed`, 500 `ocr_failed`, 504 `timeout` |

@@ -21,6 +21,8 @@ Edits `services/agent/app/main.py` to add `POST /search` and `POST /graph`.
 
 **Build**
 
+> After S14, architecture revision 8 replaced the vector-only search below with hybrid search (vector and BM25, filtered fusion). See "After S14 · Hybrid search" in [progress.md](../progress.md). The graph part is unchanged.
+
 - `search(workspace_id, query)` runs in one transaction:
 
 ```sql

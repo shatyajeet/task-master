@@ -122,10 +122,12 @@ CREATE TABLE chunks (
   ordinal int NOT NULL CHECK (ordinal >= 0),
   text text NOT NULL,
   embedding vector(384) NOT NULL,
+  tsv tsvector NOT NULL GENERATED ALWAYS AS (to_tsvector('english', text)) STORED,
   UNIQUE (document_id, ordinal)
 );
 CREATE INDEX ON chunks (workspace_id);
 CREATE INDEX chunks_embedding ON chunks USING hnsw (embedding vector_cosine_ops);
+CREATE INDEX chunks_tsv ON chunks USING gin (tsv);
 
 CREATE TABLE entities (
   id uuid PRIMARY KEY DEFAULT uuidv7(),

@@ -34,6 +34,7 @@ Record the eval run ID and the model name in the step's commit message. If the m
 1. Every **Verify** command above exits 0, and so does `yarn check:arch`.
 2. Update [README.md](../../README.md) as [AGENTS.md](../../AGENTS.md#keeping-readmemd-current) describes, or note in the progress entry why no change was needed.
 3. Add the S25 entry to [progress.md](../progress.md).
+   - In the report, give the `retrieval` layer's results (which cases missed the top 5, if any), and ask the user whether to try a local cross-encoder reranker. Architecture § Left out of v0 lists it.
 4. Set `status: done` and `completed:` at the top of this file.
 5. Commit everything as `S25: Real model acceptance`.
 

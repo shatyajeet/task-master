@@ -1,6 +1,8 @@
 """Search against TEST_DATABASE_URL, on eval documents ingested with the real embedding model.
 
 `project-kestrel.docx` is ingested "as text": the fake OCR returns its ground-truth text.
+The hybrid tests add 40 invoices that differ from `invoice-scan.png` only in their values:
+vector search alone cannot tell them apart, and BM25 can.
 """
 
 import shutil
@@ -9,14 +11,17 @@ from pathlib import Path
 
 import httpx
 import pytest
+from pgvector import Vector
 
 from app import ingest, search
+from app.embeddings import embed_passages, embed_query
 from tests.conftest import TOKEN, make_workspace
 from tests.test_ingest import FakeOcr, make_document
 
 DOCUMENTS = Path(__file__).resolve().parents[3] / "evals" / "documents"
 HANDBOOK = (DOCUMENTS / "handbook.md").read_text("utf-8")
 KESTREL = (DOCUMENTS / "truth" / "project-kestrel.docx.txt").read_text("utf-8")
+INVOICE = (DOCUMENTS / "truth" / "invoice-scan.png.txt").read_text("utf-8")
 LEAVE_QUESTION = "How many days of annual leave?"
 RESULT_KEYS = ["chunk_id", "document_id", "filename", "page", "score", "text"]
 
@@ -54,9 +59,7 @@ async def test_the_leave_question_ranks_the_handbook_leave_chunk_first(db, searc
     assert (first["document_id"], first["filename"], first["page"]) == (handbook, "handbook.md", 1)
     assert "25 days of paid annual leave" in first["text"]
     assert {r["document_id"] for r in results} == {handbook, kestrel}
-    scores = [r["score"] for r in results]
-    assert scores == sorted(scores, reverse=True)
-    assert all(isinstance(s, float) and -1.0 <= s <= 1.0 for s in scores)
+    assert all(isinstance(r["score"], float) and -1.0 <= r["score"] <= 1.0 for r in results)
 
 
 async def test_search_returns_at_most_5_results(db, search_settings):
@@ -91,6 +94,154 @@ async def test_search_in_an_empty_workspace_returns_nothing(db, search_settings)
     wid = await make_workspace(db)
 
     assert await search.search(db, wid, LEAVE_QUESTION) == []
+
+
+# --- Hybrid search: vector and BM25, merged by filtered reciprocal rank fusion ---------------
+
+CUSTOMERS = ["Fjord Analytics", "Bluepeak Storage", "Granite Freight", "Lumen Retail"]
+
+
+def distractor_invoice(n: int) -> str:
+    """Like invoice-scan.png, but never number 20481, reference KES-7731, date 2026-03-14 or
+    customer Northwind Labs."""
+    return "\n".join(
+        [
+            "Halvorsen Instruments",
+            f"Invoice {20401 + 2 * n}",
+            f"Date 2026-{n % 12 + 1:02d}-{n % 27 + 1:02d}",
+            f"Customer {CUSTOMERS[n % len(CUSTOMERS)]}",
+            f"Order reference KES-{5000 + n}",
+            "Payment due within 30 days",
+            "Item Qty Price Total",
+            f"Sensor {n % 9 + 1} 12.50 {(n % 9 + 1) * 12.5:.2f}",
+            f"Cable {n % 7 + 2} 2.20 {(n % 7 + 2) * 2.2:.2f}",
+        ]
+    )
+
+
+_VECTORS: dict[str, list[float]] = {}  # embeddings by text, shared by the tests
+
+
+async def add_documents(db, workspace_id, texts: dict[str, str], status="ready") -> dict:
+    """Documents of one chunk each, inserted directly (faster than ingesting 40 of them)."""
+    missing = [text for text in texts.values() if text not in _VECTORS]
+    _VECTORS.update(zip(missing, await embed_passages(missing), strict=True))
+    vectors = [_VECTORS[text] for text in texts.values()]
+    ids = {}
+    async with db.connection() as conn:
+        for (filename, text), vector in zip(texts.items(), vectors, strict=True):
+            cur = await conn.execute(
+                "INSERT INTO documents (workspace_id, filename, extension, size_bytes, sha256,"
+                " status) VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+                (
+                    workspace_id,
+                    filename,
+                    filename.rsplit(".", 1)[1],
+                    len(text.encode()),
+                    "0" * 64,
+                    status,
+                ),
+            )
+            ids[filename] = (await cur.fetchone())["id"]
+            await conn.execute(
+                "INSERT INTO chunks (workspace_id, document_id, page, ordinal, text, embedding)"
+                " VALUES (%s, %s, 1, 0, %s, %s)",
+                (workspace_id, ids[filename], text, Vector(vector)),
+            )
+    return ids
+
+
+@pytest.fixture
+async def invoices_workspace(db):
+    """Three eval texts and 40 distractor invoices in one workspace: (workspace_id, ids)."""
+    wid = await make_workspace(db)
+    texts = {"handbook.md": HANDBOOK, "project-kestrel.docx": KESTREL, "invoice-scan.png": INVOICE}
+    texts |= {f"invoice-{n:02d}.pdf": distractor_invoice(n) for n in range(40)}
+    return wid, await add_documents(db, wid, texts)
+
+
+def filenames(results) -> list[str]:
+    return [r["filename"] for r in results]
+
+
+@pytest.mark.parametrize(
+    "query", ["Invoice 20481", "order reference KES-7731", "invoice dated 2026-03-14"]
+)
+async def test_an_exact_value_finds_its_invoice_among_40_similar_ones(
+    invoices_workspace, db, query
+):
+    wid, _ = invoices_workspace
+
+    results = await search.search(db, wid, query)
+
+    assert "invoice-scan.png" in filenames(results), filenames(results)
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("How many days of annual leave?", "handbook.md"),
+        ("How much holiday do staff get?", "handbook.md"),  # no word in common with the text
+        ("Is there money for food on trips?", "handbook.md"),
+        ("Who funds Project Kestrel?", "project-kestrel.docx"),
+        ("Which invoice was for Northwind Labs?", "invoice-scan.png"),
+    ],
+)
+async def test_questions_still_find_their_document(invoices_workspace, db, query, expected):
+    wid, _ = invoices_workspace
+
+    results = await search.search(db, wid, query)
+
+    assert expected in filenames(results), filenames(results)
+    assert len(results) == 5
+
+
+async def test_score_is_the_cosine_similarity(invoices_workspace, db):
+    wid, _ = invoices_workspace
+    query = "Invoice 20481"
+    vector = Vector(await embed_query(query))
+
+    results = await search.search(db, wid, query)
+
+    async with db.connection() as conn:
+        for result in results:
+            cur = await conn.execute(
+                "SELECT 1 - (embedding <=> %s) AS score FROM chunks WHERE id = %s",
+                (vector, result["chunk_id"]),
+            )
+            assert result["score"] == pytest.approx(float((await cur.fetchone())["score"]))
+
+
+async def test_keyword_hits_never_come_from_another_workspace_or_a_document_not_ready(db):
+    mine = await make_workspace(db)
+    other = await make_workspace(db)
+    ids = await add_documents(db, mine, {"handbook.md": HANDBOOK})
+    await add_documents(db, mine, {"waiting.png": INVOICE}, status="processing")
+    await add_documents(db, mine, {"broken.png": INVOICE}, status="failed")
+    await add_documents(db, other, {"elsewhere.png": INVOICE})
+
+    results = await search.search(db, mine, "Invoice 20481 KES-7731")
+
+    assert [r["document_id"] for r in results] == [ids["handbook.md"]]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "the of and",  # only stop words: no keyword list at all
+        "?!",
+        "C:\\temp\\O'Brien's \"file\" 'x' & | ! ( ) :* <-> \\",
+        "x" * 1000,
+    ],
+)
+async def test_odd_queries_fall_back_to_vector_results_without_errors(
+    invoices_workspace, db, query
+):
+    wid, _ = invoices_workspace
+
+    results = await search.search(db, wid, query)
+
+    assert len(results) == 5
 
 
 # --- The HTTP routes -----------------------------------------------------------------------

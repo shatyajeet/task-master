@@ -2,7 +2,7 @@
 
 TaskMaster is a single-user AI coworker that runs entirely on one Windows laptop. You create a workspace and add documents in most office formats. You then chat with an agent that searches them, follows the relationships between the people, projects and organizations they mention, drafts artifacts, and asks before it writes any file.
 
-> **Status: being built. Steps S01 to S14 of 25 are done.** The architecture is final and the build plan is written. Only the machine setup, `yarn doctor`, `yarn check:arch`, the database scripts, `yarn dev`, the bare web and agent services (a health check and the security checks, and in the web app a placeholder home page), the OCR service (document extraction, `POST /extract`), the API's workspace, thread and document upload and delete routes, search and graph lookups (the API asks the agent, which searches a workspace's chunks and walks its knowledge graph), the agent's job queue and worker lanes, with the `ingest` job (it saves a document's pages, splits them into chunks, embeds them and extracts entities and relations through the LLM), the stub LLM that tests use, and the generator for the eval documents work so far; anything else in this README is marked *(planned, S<NN>)* with the step that builds it. To see how far the build has got, run:
+> **Status: being built. Steps S01 to S14 of 25 are done.** The architecture is final and the build plan is written. Only the machine setup, `yarn doctor`, `yarn check:arch`, the database scripts, `yarn dev`, the bare web and agent services (a health check and the security checks, and in the web app a placeholder home page), the OCR service (document extraction, `POST /extract`), the API's workspace, thread and document upload and delete routes, search and graph lookups (the API asks the agent, which searches a workspace's chunks by meaning and by keyword, and walks its knowledge graph), the agent's job queue and worker lanes, with the `ingest` job (it saves a document's pages, splits them into chunks, embeds them and extracts entities and relations through the LLM), the stub LLM that tests use, and the generator for the eval documents work so far; anything else in this README is marked *(planned, S<NN>)* with the step that builds it. To see how far the build has got, run:
 >
 > ```text
 > git grep -n "^status:" -- docs/build/steps
@@ -64,6 +64,7 @@ flowchart LR
 
 - **Jobs** are rows that the agent claims with `SELECT ... FOR UPDATE SKIP LOCKED`.
 - **Live events** are rows, announced with `LISTEN`/`NOTIFY`.
+- **Search** combines pgvector's nearest chunks with BM25 keyword scores from Postgres full-text search, in one SQL query. Keywords find exact values such as invoice numbers, which vector search misses.
 - **The knowledge graph** is a pair of `entities` and `relations` tables, walked with a recursive SQL query.
 
 **Adding a document:**
@@ -83,7 +84,7 @@ flowchart LR
 
 | Agent tool | Does | Needs approval |
 | --- | --- | --- |
-| `search_documents` | Vector search, top 5 chunks with page numbers | No |
+| `search_documents` | Hybrid search: by meaning (vectors) and by keyword (BM25), merged; top 5 chunks with page numbers | No |
 | `query_graph` | Relations within 2 hops of an entity, with their source text | No |
 | `read_document` | One document's text, by page range | No |
 | `save_artifact` | Saves a draft inside TaskMaster | No |
@@ -391,6 +392,7 @@ An architecture change needs your agreement before any code is written. It is co
 | Code execution | There is a sandbox to run it in |
 | Multiple agents | One graph with these tools fails cases it should pass |
 | A separate queue, graph database or vector database | Postgres becomes measurably too slow for that job |
+| Reranking search results with a cross-encoder model | The retrieval evals show the right passage missing from the top 5 |
 
 ## Documentation
 
