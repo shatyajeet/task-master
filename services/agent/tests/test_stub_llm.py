@@ -77,17 +77,19 @@ async def test_tool_call_reply_both_ways_with_counting_ids(model, stub_llm):
         ]
     )
     message = await model.ainvoke("hi")
+    # IDs count up per server and /__reset keeps the count, so start from where it stands.
+    first = int(message.tool_calls[0]["id"].removeprefix("call_"))
     assert [(c["id"], c["name"], c["args"]) for c in message.tool_calls] == [
-        ("call_0", "search", {"query": "kestrel budget", "limit": 3}),
-        ("call_1", "list_documents", {}),
+        (f"call_{first}", "search", {"query": "kestrel budget", "limit": 3}),
+        (f"call_{first + 1}", "list_documents", {}),
     ]
     assert message.text == ""
 
     chunks = await stream(model, "hi")
     whole = reduce(lambda a, b: a + b, chunks)
     assert [(c["id"], c["name"], c["args"]) for c in whole.tool_calls] == [
-        ("call_2", "search", {"query": "kestrel budget", "limit": 3}),
-        ("call_3", "list_documents", {}),
+        (f"call_{first + 2}", "search", {"query": "kestrel budget", "limit": 3}),
+        (f"call_{first + 3}", "list_documents", {}),
     ]
     assert whole.response_metadata["finish_reason"] == "tool_calls"
     assert len(chunks) > 4  # the arguments were split up

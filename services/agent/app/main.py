@@ -10,8 +10,10 @@ from pydantic import BaseModel, StringConstraints
 from app import (
     graph_store,
     ingest,  # noqa: F401  (importing it registers the `ingest` job handler)
+    run_handler,
     search,
 )
+from app.agent_graph import AgentGraph
 from app.config import PORT, get_settings
 from app.db import Database
 from app.security import SecurityMiddleware
@@ -33,6 +35,8 @@ async def lifespan(app: FastAPI):
     settings = get_settings()
     db = Database(settings.database_url)
     await db.open()
+    agent = await AgentGraph.open(db, settings)  # runs the checkpointer's setup()
+    run_handler.register(agent)
     worker = Worker(db, settings)
     await worker.start()
     app.state.db = db
@@ -40,6 +44,7 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         await worker.stop()
+        await agent.close()
         await db.close()
 
 
