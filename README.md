@@ -1,6 +1,6 @@
 # TaskMaster
 
-TaskMaster is a single-user AI coworker that runs entirely on one Windows laptop. You create a workspace and add documents in most office formats. You then chat with an agent that searches them, follows the relationships between the people, projects and organizations they mention, drafts artifacts, and asks before it writes any file.
+TaskMaster is a single-user AI coworker that runs on one Windows laptop. You chat with a general-purpose agent that answers questions, drafts and plans, and researches on the web. Add documents in most office formats to a workspace, and it also searches them and follows the relationships between the people, projects and organizations they mention. It drafts artifacts, and asks before it writes any file or fetches a web page that no search returned.
 
 > **Status: being built. Steps S01 to S16 of 25 are done.** The architecture is final and the build plan is written. Only the machine setup, `yarn doctor`, `yarn check:arch`, the database scripts, `yarn dev`, the bare web and agent services (a health check and the security checks, and in the web app a placeholder home page), the OCR service (document extraction, `POST /extract`), the API's workspace, thread and document upload and delete routes, its run routes (start, cancel, approve) and the run event stream over SSE, the agent graph that answers runs (it streams the model's reply, keeps each thread's history in a Postgres checkpoint, stops a run on cancel, and enforces the 15-call and 10-minute limits; its tools and approvals come in S17 and S18), search and graph lookups (the API asks the agent, which searches a workspace's chunks by meaning and by keyword, and walks its knowledge graph), the agent's job queue and worker lanes, with the `ingest` job (it saves a document's pages, splits them into chunks, embeds them and extracts entities and relations through the LLM), the stub LLM that tests use, and the generator for the eval documents work so far; anything else in this README is marked *(planned, S<NN>)* with the step that builds it. To see how far the build has got, run:
 >
@@ -29,6 +29,8 @@ TaskMaster is a single-user AI coworker that runs entirely on one Windows laptop
 
 ## What it does
 
+- **A general assistant**: it answers from its own knowledge when that is enough, uses your documents when the question is about them, and the web for current or outside information. It says where each fact came from.
+- **Web research** *(planned, S17)*: `web_search` and `fetch_url` go through the Tavily API. Without a Tavily key, the agent works without the web.
 - **Workspaces** keep each project's documents, chats, knowledge graph and artifacts separate.
 - **Documents**: TXT, MD, PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, PNG, JPG and TIFF, up to 25 MB and 200 pages each.
   - Plain text and Markdown are read directly. Everything else goes through local OCR, including PDFs that already contain text, and spreadsheets.
@@ -36,7 +38,7 @@ TaskMaster is a single-user AI coworker that runs entirely on one Windows laptop
 - **Knowledge graph**: when a document is added, the model extracts the entities it mentions (people, organizations, projects and more) and the relations between them. The agent can follow these up to 2 hops, across documents.
 - **Chat**: answers stream as they are written. A run keeps going if you close the tab, and picks up where it left off when you come back.
 - **Artifacts**: the agent saves drafts inside TaskMaster, which you can rename, read and download.
-- **Approvals**: writing a file to disk always waits for you to approve or reject it. A pending approval survives a restart and expires after 24 hours.
+- **Approvals** *(planned, S18)*: writing a file to disk always waits for you to approve or reject it, and so does fetching a web page that no search in the same run returned. A pending approval survives a restart and expires after 24 hours.
 - **Evals**: a fixed test suite scores OCR, retrieval, graph extraction, agent behavior and answer quality, so you can compare models on an `/evals` page.
 
 ## How it works
@@ -50,6 +52,7 @@ flowchart LR
   P -->|"rows, events, NOTIFY"| D
   P -->|"file"| O["OCR service :8001"]
   P --> L["LLM: API key or local"]
+  P -->|"web_search, fetch_url"| T["Tavily API"]
 ```
 
 | Part | Technology | Job |
@@ -87,6 +90,8 @@ flowchart LR
 | `search_documents` | Hybrid search: by meaning (vectors) and by keyword (BM25), merged; top 5 chunks with page numbers | No |
 | `query_graph` | Relations within 2 hops of an entity, with their source text | No |
 | `read_document` | One document's text, by page range | No |
+| `web_search` | Searches the web through Tavily: titles, URLs and short extracts | No |
+| `fetch_url` | One web page's main text, extracted by Tavily | Only for a URL that no search in the same run returned |
 | `save_artifact` | Saves a draft inside TaskMaster | No |
 | `write_file` | Writes a file inside one configured folder | **Yes** |
 
@@ -240,6 +245,7 @@ All settings live in `.env` at the repository root, which is never committed. `.
 | Folders | `UPLOAD_DIR`, `WRITE_DIR` (the only folder `write_file` can write to), `MODEL_CACHE_DIR` |
 | Services | `INTERNAL_TOKEN`, `AGENT_URL`, `OCR_URL`, `SOFFICE_PATH` |
 | Model | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, and optionally `JUDGE_*` for eval judging |
+| Web *(planned, S17)* | `TAVILY_API_KEY` (empty turns the web tools off), `TAVILY_BASE_URL`, `WEB_TIMEOUT_SECONDS` (30) |
 | Limits | `RUN_LLM_CALL_LIMIT` (15), `RUN_TIME_LIMIT_SECONDS` (600), `APPROVAL_TIMEOUT_SECONDS` (86400) |
 | Jobs and events | `JOB_POLL_SECONDS`, `JOB_LOCK_SECONDS`, `JOB_HEARTBEAT_SECONDS`, `JOB_MAX_ATTEMPTS`, `RUN_EVENTS_TTL_SECONDS` |
 | OCR | `OCR_WORKERS` (2), `OCR_THREADS_PER_WORKER` (4), `OCR_TIMEOUT_SECONDS` (120) |
@@ -259,9 +265,11 @@ TaskMaster talks to models through one OpenAI-compatible client, so switching be
 
 | Setting | Hosted model | Local model (Ollama) |
 | --- | --- | --- |
-| `LLM_BASE_URL` | The provider's OpenAI-compatible endpoint | `http://localhost:11434/v1` |
+| `LLM_BASE_URL` | The provider's OpenAI-compatible endpoint, for Groq `https://api.groq.com/openai/v1` | `http://localhost:11434/v1` |
 | `LLM_API_KEY` | Your key | Any placeholder |
-| `LLM_MODEL` | The provider's model name | For example `qwen3.5:4b` or `qwen3.5:9b` |
+| `LLM_MODEL` | The provider's model name, for example `openai/gpt-oss-120b` | For example `qwen3.5:4b` or `qwen3.5:9b` |
+
+- **The default is `openai/gpt-oss-120b` on Groq.** `.env.example` and the agent's built-in defaults switch to it *(planned, S17)*; until then, set the three values yourself.
 
 - The model must support tool calling and JSON output.
 - Run `yarn evals` before relying on a new model. Its acceptance thresholds are in [S25](docs/build/steps/S25-real-model-acceptance.md).
@@ -300,12 +308,13 @@ v0 has no login, so the design assumes that **only you use this machine**. Withi
   - the `Host` header, which blocks DNS rebinding
   - for the API: CORS allows only `http://localhost:3000`, and every write request must carry `X-TaskMaster: 1`
   - for the agent and OCR services: every request must carry `INTERNAL_TOKEN`
-- **Approvals are enforced in code.** Nothing a document says can make the agent skip one. `write_file` is limited to `WRITE_DIR`, and rejects path tricks such as `..`, drive letters, UNC paths, reserved names, and junctions that lead outside.
+- **Approvals are enforced in code.** Nothing a document or web page says can make the agent skip one. A `fetch_url` of a URL that no search returned needs approval *(planned, S18)*, because injected text could put your data in a URL. `write_file` is limited to `WRITE_DIR`, and rejects path tricks such as `..`, drive letters, UNC paths, reserved names, and junctions that lead outside.
 - **Model output is rendered as untrusted.** Raw HTML is removed, remote images are never loaded, and a Content Security Policy blocks remote resources. Artifacts are never served as HTML.
 - **LibreOffice opens uploaded files with your Windows permissions.** It runs with macros disabled, its own profile and a timeout, but you should still upload only documents you would open yourself.
 - **What leaves the laptop:**
   - With a hosted model, the text of your messages and of retrieved passages goes to that provider.
-  - With a local model, nothing leaves the laptop.
+  - With a Tavily key *(planned, S17)*, web search queries and fetched URLs go to Tavily. The agent never connects to a web page itself.
+  - With a local model and no Tavily key, nothing leaves the laptop.
   - OCR and embeddings always run locally.
 
 ## Performance and memory
@@ -388,7 +397,7 @@ An architecture change needs your agreement before any code is written. It is co
 | Left out | Added when |
 | --- | --- |
 | Login and multiple users | Anyone else uses it, or it leaves the laptop |
-| Web search, Google and GitHub connectors | The core loop passes its evals |
+| Google and GitHub connectors | The core loop passes its evals |
 | Code execution | There is a sandbox to run it in |
 | Multiple agents | One graph with these tools fails cases it should pass |
 | A separate queue, graph database or vector database | Postgres becomes measurably too slow for that job |

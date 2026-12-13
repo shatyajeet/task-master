@@ -16,8 +16,8 @@ completed:
 
 **Build**
 
-- `NEEDS_APPROVAL = {"write_file"}`.
-- **The `approval` node.** If any call in the last `AIMessage` is in `NEEDS_APPROVAL`, it calls `decision = interrupt({"tool_calls": [those calls]})`. Nothing comes before the `interrupt` call. The decision (`{"approve": bool}`) is stored in the state key `approval: {message_id, approve}`.
+- **What needs approval.** `NEEDS_APPROVAL = {"write_file"}` always needs it. `fetch_url` needs it when its URL is not a known URL (S17: returned by a `web_search` earlier in the same run). `needs_approval(call, run_id)` decides both. S17's `approval_required` error result for an unknown URL is removed: the call now goes through approval like `write_file`.
+- **The `approval` node.** If any call in the last `AIMessage` needs approval, it calls `decision = interrupt({"tool_calls": [those calls]})`. Nothing with a side effect comes before the `interrupt` call; the known-URL lookup is a read, and gives the same answer when the node reruns. The decision (`{"approve": bool}`) is stored in the state key `approval: {message_id, approve}`.
 - **The `tools` node.** If a call needs approval and the stored decision for this message is not `approve: true`, it returns a `ToolMessage` with `{"error":"rejected","detail":"The user rejected this action."}` without running the tool. Calls that don't need approval run as normal.
 - **`write_file(path, content)`**, with content up to 1000000 characters:
   1. Reject any `path` that is absolute, contains `..`, a drive letter, a UNC prefix, a `:` or a `\0`, or has a component matching a reserved Windows name (`CON PRN AUX NUL COM1-9 LPT1-9`, case-insensitive, with or without an extension).
@@ -43,6 +43,9 @@ completed:
   6. A `resume` job for a run that was cancelled while awaiting approval does nothing.
   7. Each rejected path in the table in `test_write_file.py` is refused: `..\x`, `C:\x`, `\\server\x`, `con.txt`, `a\nul`, `a:b`, and a junction that points outside.
   8. A pending approval survives a restart: a new `AsyncPostgresSaver` and graph instance resumes it.
+  9. `fetch_url` of an unknown URL (with the fake Tavily from S17) stops the run as `awaiting_approval`, and the fake receives no `/extract` request. Approving fetches it exactly once. Rejecting fetches nothing, and the model receives the `rejected` result.
+  10. `fetch_url` of a URL that a `web_search` earlier in the same run returned runs without approval.
+  11. A run cancelled while awaiting approval, then a new message on the same thread: the new run ends `done`, the pending interrupt is dropped, and the unanswered call is closed (S16).
 
 **Verify:** `yarn workspace @taskmaster/agent test`.
 

@@ -29,8 +29,11 @@ Changing anything here changes a contract between services. Do it only with the 
 | `AGENT_URL` | `http://127.0.0.1:8000` | api |
 | `OCR_URL` | `http://127.0.0.1:8001` | agent |
 | `SOFFICE_PATH` | `C:\Program Files\LibreOffice\program\soffice.exe` | ocr |
-| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | See the architecture's Models section | agent, evals |
+| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | `https://api.groq.com/openai/v1`, your key, `openai/gpt-oss-120b`. See the architecture's Models section. | agent, evals |
 | `JUDGE_BASE_URL`, `JUDGE_API_KEY`, `JUDGE_MODEL` | Fall back to the `LLM_*` values | evals |
+| `TAVILY_API_KEY` | Empty: the web tools are not offered | agent |
+| `TAVILY_BASE_URL` | `https://api.tavily.com` (tests and evals point it at a local fake) | agent, evals |
+| `WEB_TIMEOUT_SECONDS` | `30` | agent |
 | `JOB_POLL_SECONDS` | `5` | agent |
 | `JOB_LOCK_SECONDS` / `JOB_HEARTBEAT_SECONDS` | `60` / `20` | agent |
 | `JOB_MAX_ATTEMPTS` | `3` | agent |

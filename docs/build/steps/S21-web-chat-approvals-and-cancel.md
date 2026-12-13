@@ -25,7 +25,7 @@ completed:
   - `RunStream` opens `EventSource(API_URL + "/workspaces/<wid>/runs/<rid>/events?after=<lastSeq>")` and tracks `lastSeq` from each event's `lastEventId`. On `error`, it closes and reopens after 1, 2, 4 or 8 seconds (capped), with `after=<lastSeq>`. A 204 response is detected because the stream closes before any event; the page then reloads the messages. After an event that ends the run, it closes and reloads the messages.
   - `text` deltas build the reply as it streams.
   - `tool_start`/`tool_end` appear as step rows showing the tool name and summary.
-  - `approval_required` shows an `ApprovalCard` for each call. For `write_file`, it shows the name, the path, and the content in a `<pre>`. It has "Approve" and "Reject" buttons, which `POST .../approval`.
+  - `approval_required` shows an `ApprovalCard` for each call. For `write_file`, it shows the name, the path, and the content in a `<pre>`. For `fetch_url`, it shows the name and the full URL as plain text, not as a link, with a note that the URL did not come from a web search. It has "Approve" and "Reject" buttons, which `POST .../approval`.
   - A "Stop" button is visible while a run is active and calls `cancel`.
   - The composer is disabled while a run is active. A 409 `active_run` shows "A run is already active in this thread."
 - Messages are rendered with the safe Markdown component from S22. In this step, it is a placeholder that renders plain text.
