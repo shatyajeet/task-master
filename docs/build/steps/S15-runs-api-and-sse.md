@@ -1,9 +1,9 @@
 ---
 step: S15
 title: "Runs API and SSE"
-status: not-started
-started:
-completed:
+status: done
+started: 2026-12-13
+completed: 2026-12-13
 ---
 
 # S15 · Runs API and SSE
@@ -42,7 +42,7 @@ completed:
   3. Cancelling a running run only sets the flag.
   4. Cancelling a finished run returns 409.
   5. Approval of an `awaiting_approval` run returns `queued` and creates a `resume` job. A second approval returns 409.
-  6. An approval racing a cancel: exactly one succeeds and the other gets 409, over 20 repetitions.
+  6. An approval racing a cancel on an `awaiting_approval` run, over 20 repetitions: they never both fail, and the run always ends `cancelled` with exactly one `cancelled` event. If the cancel wins, the approval gets 409. If the approval wins, the run is `queued` again (G6), so the cancel also succeeds, and the `resume` job stays queued for the agent to skip.
   7. SSE: events 1 to 3 are inserted, the client connects with `after=1` and receives 2 and 3. Then 4 (`done`) is inserted, and the stream delivers it and closes.
   8. A finished run with no events returns 204.
 

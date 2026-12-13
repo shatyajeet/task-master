@@ -7,15 +7,20 @@ import { WEB_ORIGIN } from "./config.ts";
 import type { Config } from "./config.ts";
 import { createPool } from "./db.ts";
 import { registerErrors } from "./errors.ts";
+import { RunListener } from "./listener.ts";
 import { registerDocumentRoutes } from "./routes/documents.ts";
+import { registerRunRoutes } from "./routes/runs.ts";
 import { registerSearchRoutes } from "./routes/search.ts";
 import { registerThreadRoutes } from "./routes/threads.ts";
 import { registerWorkspaceRoutes } from "./routes/workspaces.ts";
 import { registerSecurity } from "./security.ts";
+import { RunStreams } from "./sse.ts";
 
 declare module "fastify" {
   interface FastifyInstance {
     db: pg.Pool;
+    runListener: RunListener;
+    runStreams: RunStreams;
   }
 }
 
@@ -27,6 +32,21 @@ export async function buildApp(config: Config): Promise<FastifyInstance> {
   app.decorate("db", db);
   app.addHook("onClose", async () => {
     await db.end();
+  });
+
+  // One LISTEN connection for every SSE stream. Open streams end before the server closes.
+  const listener = new RunListener(config.databaseUrl, app.log);
+  const streams = new RunStreams();
+  app.decorate("runListener", listener);
+  app.decorate("runStreams", streams);
+  app.addHook("onReady", async () => {
+    listener.start();
+  });
+  app.addHook("preClose", async () => {
+    streams.endAll();
+  });
+  app.addHook("onClose", async () => {
+    await listener.close();
   });
 
   registerSecurity(app, config.port);
@@ -57,6 +77,7 @@ export async function buildApp(config: Config): Promise<FastifyInstance> {
   registerWorkspaceRoutes(app, config.uploadDir);
   registerDocumentRoutes(app, config.uploadDir);
   registerThreadRoutes(app);
+  registerRunRoutes(app, listener, streams);
   registerSearchRoutes(
     app,
     createAgentClient({ baseUrl: config.agentUrl, token: config.internalToken, timeoutMs: config.agentTimeoutMs }),
