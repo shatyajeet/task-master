@@ -1,8 +1,8 @@
 # TaskMaster: local architecture (v0)
 
-Status: proposed, revision 7, for review. No application code exists yet.
+Status: proposed, revision 8, for review. No application code exists yet.
 
-Revision 7 adds pyright, a Python type checker, as a development tool run by `yarn check:static`. Revision 6 runs OCR on 2 pages at a time, which is measured to be 2.3 times faster. Revision 5 moved every component to its latest release as of 2026-11-28, including Postgres 19. It also settles the open decisions: entities are extracted at ingest, and every format except `.txt` and `.md` goes through OCR. Revision 4 removed Redis and Neo4j.
+Revision 8 makes `search_documents` a hybrid search: vector and BM25 keyword results, merged by filtered reciprocal rank fusion. Revision 7 adds pyright, a Python type checker, as a development tool run by `yarn check:static`. Revision 6 runs OCR on 2 pages at a time, which is measured to be 2.3 times faster. Revision 5 moved every component to its latest release as of 2026-11-28, including Postgres 19. It also settles the open decisions: entities are extracted at ingest, and every format except `.txt` and `.md` goes through OCR. Revision 4 removed Redis and Neo4j.
 
 TaskMaster v0 is a single-user AI coworker that runs on one laptop. You create a workspace, add documents of most office formats, and chat with an agent that searches them, follows relationships between the things they mention, writes artifacts, and asks before it changes a file.
 
@@ -58,7 +58,7 @@ Every port binds to `127.0.0.1`, which keeps other machines out but not other we
 | `run_events` | Agent | Live tokens and steps, numbered per run. Deleted an hour after the run ends. |
 | `tool_calls` | Agent | One row per tool call ID with its result, so a repeated call returns the saved result |
 | `document_pages` | Agent | Text and OCR confidence per page, so re-chunking never repeats OCR |
-| `chunks` | Agent | Text, page number and `vector(384)` with an HNSW cosine index |
+| `chunks` | Agent | Text, page number, `vector(384)` with an HNSW cosine index, and a generated `tsvector` (English) with a GIN index |
 | `entities` | Agent | `name` and `kind`; unique per workspace on `kind` and the normalized name |
 | `relations` | Agent | Source entity, target entity, `type` and the `chunk_id` it came from |
 | `artifacts` | Agent | Fastify lists, renames and deletes them |
@@ -66,6 +66,8 @@ Every port binds to `127.0.0.1`, which keeps other machines out but not other we
 | `eval_runs`, `eval_results` | Evals | One row per case per run, tagged with the model used |
 
 **Deleting a document** is one transaction. Pages, chunks and relations reference it with `ON DELETE CASCADE`. Entities left with no relations are removed in the same transaction. The file is then removed from `UPLOAD_DIR`. An ingest job that finds its document gone stops without error.
+
+**Search.** `search_documents` runs one parameterized query in one transaction. It takes the 20 nearest chunks by cosine distance and the 20 best by BM25 (k1 = 1.2, b = 0.75, computed in SQL over the workspace's `ready` chunks from the `tsvector` column). Keyword hits that score below half of the best keyword score are dropped. The two lists are merged by reciprocal rank fusion (k = 60), ties broken by chunk ID, and the top 5 are returned. Vector search finds paraphrases; BM25 finds exact values such as invoice numbers, references and dates, which vector search misses once a workspace holds many similar documents. Plain fusion is not enough: many weak keyword matches on a common word ("invoice") outrank one exact match, which is why weak keyword hits are dropped first.
 
 **Knowledge graph.** `query_graph` runs one fixed, parameterized `WITH RECURSIVE` query that follows relations in both directions for up to 2 hops within a workspace. The model never writes SQL. `relations` is indexed on `(workspace_id, source_entity_id)` and `(workspace_id, target_entity_id)`.
 
@@ -163,7 +165,7 @@ Approval is its own node because LangGraph reruns an interrupted node from the t
 
 | Tool | Does | Approval |
 | --- | --- | --- |
-| `search_documents` | Vector search, top 5 chunks with page numbers | No |
+| `search_documents` | Hybrid search (vector and BM25, fused), top 5 chunks with page numbers | No |
 | `query_graph` | Relations within 2 hops of an entity, with source chunks | No |
 | `read_document` | One document's text, by page range | No |
 | `save_artifact` | Saves a draft inside TaskMaster | No |
@@ -333,6 +335,7 @@ On the target Windows 11 laptop on 2026-11-23, using throwaway scripts. The Pyth
 | OCR on two synthetic scanned A4 pages at 200 DPI (slight skew, blur and noise) | All text and 92 of 92 table cells correct; 5 to 7 s per page on CPU. Real scans will score lower. |
 | Parallel OCR on 8 synthetic, text-dense A4 pages at 200 DPI (2026-11-29, Python 3.12, onnxruntime 1.32.0) | 8.4 s per page with 1 process at default threads; 3.6 s with 2 workers × 4 threads; byte-identical text in all 8 setups tried |
 | Vector search with pgvector 0.8.7 and local embeddings | Works on Postgres 16; Postgres 19 not tested |
+| Hybrid search on 47 one-chunk documents: the 7 eval texts and 40 synthetic invoices that differ only in number, date, customer and reference (2026-12-13, Postgres 19) | Vector search alone missed all 3 exact-value queries (not in the top 20). Plain fusion ranked them 13 to 16. Filtered fusion put all 13 test queries in the top 5, 12 of them at rank 1 or 2. The 50 % cut-off was chosen after seeing this data. |
 | Node 26.13.1, npm 11.20.0, Yarn 4.19.0, corepack 0.36.0 | Work |
 | Yarn installs Next.js 16.4.6, React 19.3.1, Fastify 5.12.8 and `pg` 8.23.1 | Works, with install scripts off; no app was built or run |
 | Visual Studio C++ tools needed for pgvector | Present (18.11.3) |
@@ -352,6 +355,7 @@ On the target Windows 11 laptop on 2026-11-23, using throwaway scripts. The Pyth
 | Separate queue (Redis) | Polling Postgres becomes measurably slow |
 | Separate graph database (Neo4j) | Recursive graph queries become measurably slow |
 | Separate vector database | pgvector search becomes measurably slow |
+| Cross-encoder reranking of search results | The retrieval evals (S23, S25) or real use show the right chunk missing from the top 5, and a local reranker fits in memory |
 
 ## Before building
 
