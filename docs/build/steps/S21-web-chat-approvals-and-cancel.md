@@ -1,9 +1,9 @@
 ---
 step: S21
 title: "Web: chat, approvals and cancel"
-status: not-started
-started:
-completed:
+status: done
+started: 2026-12-14
+completed: 2026-12-14
 ---
 
 # S21 · Web: chat, approvals and cancel

@@ -3,12 +3,15 @@
 Run it with `python -m tests.stub_llm --port 8099 --script <file>`, or start it in-process with
 `run_in_thread()` (the pytest fixtures do). It listens on 127.0.0.1 only.
 
-A script is a JSON list of rules, `{"when": {...}, "reply": {...}, "delay_ms": 0}`:
+A script is a JSON list of rules,
+`{"when": {...}, "reply": {...}, "delay_ms": 0, "chunk_delay_ms": 0}`:
 
 - `when.last_message_contains`: the last message's text contains this string.
 - `when.json_mode`: the request does (true) or does not (false) ask for JSON output.
 - `reply` is `{"text": "..."}`, `{"tool_calls": [{"name": "...", "args": {...}}]}` or
   `{"json": {...}}`.
+- `delay_ms` waits before the reply starts. `chunk_delay_ms` waits before each streamed chunk of
+  text or tool call arguments after the first, so a reply can arrive slowly (S21's reload test).
 
 The first matching rule wins. With no match, a JSON-mode request gets an empty extraction and
 any other request gets the text `stub reply`. Tool call IDs are `call_0`, `call_1`, ... counting
@@ -198,9 +201,19 @@ def create_app(script: list[dict[str, Any]] | None = None) -> FastAPI:
                 }
             )
 
+        chunk_delay = (rule.get("chunk_delay_ms") or 0) / 1000
+        first = True
+
+        async def pause() -> None:
+            nonlocal first
+            if chunk_delay and not first:
+                await asyncio.sleep(chunk_delay)
+            first = False
+
         async def stream() -> AsyncIterator[str]:
             yield chunk({"role": "assistant", "content": "" if text is not None else None})
             for piece in pieces(text or ""):
+                await pause()
                 yield chunk({"content": piece})
             for index, call in enumerate(tool_calls):
                 yield chunk(
@@ -216,6 +229,7 @@ def create_app(script: list[dict[str, Any]] | None = None) -> FastAPI:
                     }
                 )
                 for piece in pieces(call["arguments"]):
+                    await pause()
                     yield chunk(
                         {"tool_calls": [{"index": index, "function": {"arguments": piece}}]}
                     )

@@ -133,6 +133,19 @@ async def test_delay_ms_delays_the_reply(model, stub_llm):
     assert time.monotonic() - started >= 0.28
 
 
+async def test_chunk_delay_ms_spreads_a_streamed_reply_out(model, stub_llm):
+    stub_llm.set_script([{"reply": {"text": "abcdefghijkl"}, "chunk_delay_ms": 150}])
+    started = time.monotonic()
+    arrivals: list[float] = []
+    async for chunk in model.astream("hi"):
+        if chunk.text:
+            arrivals.append(time.monotonic() - started)
+    # Three pieces: no pause before the first, then two of 150 ms.
+    assert len(arrivals) == 3
+    assert arrivals[0] < 0.14
+    assert arrivals[2] - arrivals[0] >= 0.28
+
+
 async def test_models_and_control_routes(stub_llm):
     async with httpx.AsyncClient(base_url=stub_llm.url) as client:
         models = (await client.get("/v1/models")).json()

@@ -29,7 +29,7 @@ declare module "fastify" {
 export async function buildApp(config: Config): Promise<FastifyInstance> {
   const app = Fastify({ logger: config.logger });
 
-  const db = createPool(config.databaseUrl);
+  const db = createPool(config.databaseUrl, app.log);
   app.decorate("db", db);
   app.addHook("onClose", async () => {
     await db.end();
