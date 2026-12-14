@@ -7,7 +7,9 @@ export default defineConfig({
   use: { baseURL: "http://localhost:3000" },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
-    command: "yarn dev --e2e",
+    // Reset the test database before the services start, never while they run: a reset then
+    // would drop the langgraph tables the agent creates at start-up, and runs would fail.
+    command: "yarn db:reset --test && yarn dev --e2e",
     cwd: "../..",
     url: "http://localhost:3000",
     reuseExistingServer: false,

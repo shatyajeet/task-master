@@ -1,9 +1,9 @@
 ---
 step: S22
 title: "Web: artifacts and safe rendering"
-status: not-started
-started:
-completed:
+status: done
+started: 2026-12-14
+completed: 2026-12-14
 ---
 
 # S22 · Web: artifacts and safe rendering

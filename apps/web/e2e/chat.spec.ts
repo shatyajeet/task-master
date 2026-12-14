@@ -60,6 +60,10 @@ test.afterAll(async ({ playwright }) => {
   // Later specs ingest documents: give them back the stub's default replies.
   const request = await playwright.request.newContext();
   await setScript(request, []);
+  // The database is reset only before the services start, so remove this spec's workspace:
+  // documents.spec.ts expects an empty workspace list when it ends.
+  const deleted = await request.delete(`${API}/workspaces/${wid}`, { headers: WRITE });
+  expect(deleted.status()).toBe(204);
   await request.dispose();
 });
 

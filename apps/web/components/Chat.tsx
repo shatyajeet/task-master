@@ -8,6 +8,7 @@ import ApprovalCard from "./ApprovalCard";
 import type { ApprovalCall } from "./ApprovalCard";
 import { RunStream } from "./RunStream";
 import type { RunEvent } from "./RunStream";
+import SafeMarkdown from "./SafeMarkdown";
 
 const MAX_MESSAGE = 20000;
 // After a stream ended without events while its run still looks active, wait this long to retry.
@@ -57,11 +58,6 @@ function runOutcomeText(run: Run): string {
   if (run.status === "expired") return "Expired: the approval was not answered in time.";
   if (run.status === "failed") return `Error: ${run.error ?? "error"}`;
   return "";
-}
-
-/** A message's text. S22 replaces this placeholder with the safe Markdown component. */
-function MessageText({ text }: { text: string }) {
-  return <div className="message-text">{text}</div>;
 }
 
 function StepRow({ name, ok, summary }: { name: string; ok: boolean | null; summary: string }) {
@@ -299,7 +295,7 @@ export default function Chat({ wid, tid }: { wid: string; tid: string }) {
           ) : (
             <li key={m.id} className={`message ${m.role}`}>
               <span className="message-role">{m.role === "user" ? "You" : "Assistant"}</span>
-              <MessageText text={m.content} />
+              <SafeMarkdown className="message-text" text={m.content} />
             </li>
           ),
         )}
@@ -308,7 +304,7 @@ export default function Chat({ wid, tid }: { wid: string; tid: string }) {
             item.kind === "text" ? (
               <li key={index} className="message assistant live">
                 <span className="message-role">Assistant</span>
-                <MessageText text={item.text} />
+                <SafeMarkdown className="message-text" text={item.text} />
               </li>
             ) : (
               <li key={index} className="message tool live">

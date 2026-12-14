@@ -209,7 +209,6 @@ table.documents .number {
 }
 
 .message-text {
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
@@ -283,4 +282,57 @@ table.documents .number {
   background: transparent;
   color: inherit;
   font: inherit;
+}
+
+/* Untrusted Markdown: chat messages and artifacts (S22) */
+.markdown {
+  overflow-wrap: anywhere;
+}
+
+.markdown > :first-child {
+  margin-top: 0;
+}
+
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown pre {
+  overflow: auto;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+}
+
+.markdown code {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+.markdown table {
+  border-collapse: collapse;
+}
+
+.markdown th,
+.markdown td {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--border);
+}
+
+.remote-image {
+  color: var(--muted);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.9em;
+}
+
+/* Artifacts (S22) */
+.artifact-meta {
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+.artifact-content {
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
 }

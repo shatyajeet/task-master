@@ -1,4 +1,3 @@
-import { execSync } from "node:child_process";
 import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 
@@ -6,14 +5,11 @@ const ROOT = resolve(__dirname, "..", "..", "..");
 const HANDBOOK = resolve(ROOT, "evals", "documents", "handbook.md");
 const WORKSPACE = "E2E documents";
 
-// The tests share one workspace and run in order.
+// The tests share one workspace and run in order. playwright.config.ts resets the test database
+// before the services start, so the workspace name is unique.
 test.describe.configure({ mode: "serial" });
 
 let documentsUrl = "";
-
-test.beforeAll(() => {
-  execSync("yarn db:reset --test", { cwd: ROOT, stdio: "inherit" });
-});
 
 test("create a workspace and see it listed", async ({ page }) => {
   await page.goto("/");
