@@ -10,6 +10,9 @@ A script is a JSON list of rules,
 - `when.json_mode`: the request does (true) or does not (false) ask for JSON output.
 - `reply` is `{"text": "..."}`, `{"tool_calls": [{"name": "...", "args": {...}}]}` or
   `{"json": {...}}`.
+- In a `json` reply, any string equal to `$chunk_id` becomes the ID of the first
+  `<chunk id="...">` in the last message, so an extraction reply can name a real chunk (S24).
+  With no chunk there, it stays as it is.
 - `delay_ms` waits before the reply starts. `chunk_delay_ms` waits before each streamed chunk of
   text or tool call arguments after the first, so a reply can arrive slowly (S21's reload test).
 
@@ -24,6 +27,7 @@ Control routes: `POST /__script` swaps the script, `GET /__requests` returns
 import argparse
 import asyncio
 import json
+import re
 import threading
 import time
 from collections.abc import AsyncIterator
@@ -40,6 +44,8 @@ HOST = "127.0.0.1"
 CHUNK_SIZE = 4
 DEFAULT_JSON: dict[str, Any] = {"entities": [], "relations": []}
 DEFAULT_TEXT = "stub reply"
+CHUNK_ID_PLACEHOLDER = "$chunk_id"
+CHUNK_ID_PATTERN = re.compile(r'<chunk id="([^"]+)">')
 
 
 def message_text(message: dict[str, Any]) -> str:
@@ -70,6 +76,23 @@ def rule_matches(rule: dict[str, Any], body: dict[str, Any]) -> bool:
         if str(when["last_message_contains"]) not in last:
             return False
     return True
+
+
+def fill_chunk_id(value: Any, chunk_id: str) -> Any:
+    """`value` with every string equal to `$chunk_id` replaced by `chunk_id`."""
+    if value == CHUNK_ID_PLACEHOLDER:
+        return chunk_id
+    if isinstance(value, dict):
+        return {key: fill_chunk_id(item, chunk_id) for key, item in value.items()}
+    if isinstance(value, list):
+        return [fill_chunk_id(item, chunk_id) for item in value]
+    return value
+
+
+def json_reply(value: Any, body: dict[str, Any]) -> str:
+    messages = body.get("messages") or []
+    found = CHUNK_ID_PATTERN.search(message_text(messages[-1]) if messages else "")
+    return json.dumps(fill_chunk_id(value, found.group(1)) if found else value)
 
 
 def pieces(text: str) -> list[str]:
@@ -158,7 +181,7 @@ def create_app(script: list[dict[str, Any]] | None = None) -> FastAPI:
                     }
                 )
         elif "json" in reply:
-            text = json.dumps(reply["json"])
+            text = json_reply(reply["json"], body)
         else:
             text = str(reply["text"])
 

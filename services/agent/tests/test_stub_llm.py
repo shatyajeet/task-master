@@ -63,6 +63,19 @@ async def test_json_reply_both_ways(model, stub_llm):
     assert json.loads("".join(c.text for c in chunks)) == {"a": [1, 2], "b": "é"}
 
 
+async def test_json_reply_fills_in_the_first_chunk_id_of_the_last_message(model, stub_llm):
+    reply = {"relations": [{"chunk_id": "$chunk_id", "type": "$chunk_id is kept inside text"}]}
+    stub_llm.set_script([{"reply": {"json": reply}}])
+    batch = '<chunk id="0192-a">first</chunk>\n<chunk id="0192-b">second</chunk>'
+    expected = {"relations": [{"chunk_id": "0192-a", "type": "$chunk_id is kept inside text"}]}
+    assert json.loads((await model.ainvoke(batch, **JSON_MODE)).text) == expected
+    chunks = await stream(model, batch, **JSON_MODE)
+    assert json.loads("".join(c.text for c in chunks)) == expected
+    # Only the last message counts; with no chunk there, the placeholder stays.
+    earlier = [HumanMessage(batch), HumanMessage("no chunks here")]
+    assert json.loads((await model.ainvoke(earlier, **JSON_MODE)).text) == reply
+
+
 async def test_tool_call_reply_both_ways_with_counting_ids(model, stub_llm):
     stub_llm.set_script(
         [

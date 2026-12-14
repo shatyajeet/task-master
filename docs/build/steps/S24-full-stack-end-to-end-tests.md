@@ -1,9 +1,9 @@
 ---
 step: S24
 title: "Full-stack end-to-end tests"
-status: not-started
-started:
-completed:
+status: done
+started: 2026-12-14
+completed: 2026-12-14
 ---
 
 # S24 · Full-stack end-to-end tests
