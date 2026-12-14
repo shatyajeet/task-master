@@ -1,9 +1,9 @@
 ---
 step: S20
 title: "Web: workspaces and documents"
-status: not-started
-started:
-completed:
+status: done
+started: 2026-12-14
+completed: 2026-12-14
 ---
 
 # S20 · Web: workspaces and documents
