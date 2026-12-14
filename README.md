@@ -2,7 +2,7 @@
 
 TaskMaster is a single-user AI coworker that runs on one Windows laptop. You chat with a general-purpose agent that answers questions, drafts and plans, and researches on the web. Add documents in most office formats to a workspace, and it also searches them and follows the relationships between the people, projects and organizations they mention. It drafts artifacts, and asks before it writes any file or fetches a web page that no search returned.
 
-> **Status: being built. Steps S01 to S22 of 25 are done.** The architecture is final and the build plan is written. Only the machine setup, `yarn doctor`, `yarn check:arch`, the database scripts, `yarn dev`, the bare agent service (a health check and the security checks), the web app's workspaces page (create, rename, delete) and each workspace's documents page (upload, live status, delete) and chat (threads, replies that stream in with each tool step shown, approval cards, a Stop button, and picking a run up again after a reload) and artifacts (a list with rename and delete, and a page that shows each artifact with a Download link), with chat messages and artifacts rendered as safe Markdown (no raw HTML, no remote images, only web and mail links), the OCR service (document extraction, `POST /extract`), the API's workspace, thread and document upload and delete routes, its run routes (start, cancel, approve) and the run event stream over SSE, its artifact routes (list, read, rename, delete, and download as a plain-text attachment), the agent graph that answers runs (it streams the model's reply, keeps each thread's history in a Postgres checkpoint, stops a run on cancel, and enforces the 15-call and 10-minute limits) and its tools (document search, the knowledge graph, reading pages, web search and page fetching through Tavily, saving artifacts, and writing files inside `WRITE_DIR`; each call runs only once, even when a run is retried; `write_file`, and a fetch of a URL that no search in the run returned, pause the run until it is approved or rejected, and an unanswered approval expires), search and graph lookups (the API asks the agent, which searches a workspace's chunks by meaning and by keyword, and walks its knowledge graph), the agent's job queue and worker lanes, with the `ingest` job (it saves a document's pages, splits them into chunks, embeds them and extracts entities and relations through the LLM), the stub LLM and the fake Tavily that tests use, and the generator for the eval documents work so far; anything else in this README is marked *(planned, S<NN>)* with the step that builds it. To see how far the build has got, run:
+> **Status: being built. Steps S01 to S23 of 25 are done.** The architecture is final and the build plan is written. Only the machine setup, `yarn doctor`, `yarn check:arch`, the database scripts, `yarn dev`, the bare agent service (a health check and the security checks), the web app's workspaces page (create, rename, delete) and each workspace's documents page (upload, live status, delete) and chat (threads, replies that stream in with each tool step shown, approval cards, a Stop button, and picking a run up again after a reload) and artifacts (a list with rename and delete, and a page that shows each artifact with a Download link), with chat messages and artifacts rendered as safe Markdown (no raw HTML, no remote images, only web and mail links), the OCR service (document extraction, `POST /extract`), the API's workspace, thread and document upload and delete routes, its run routes (start, cancel, approve) and the run event stream over SSE, its artifact routes (list, read, rename, delete, and download as a plain-text attachment), the agent graph that answers runs (it streams the model's reply, keeps each thread's history in a Postgres checkpoint, stops a run on cancel, and enforces the 15-call and 10-minute limits) and its tools (document search, the knowledge graph, reading pages, web search and page fetching through Tavily, saving artifacts, and writing files inside `WRITE_DIR`; each call runs only once, even when a run is retried; `write_file`, and a fetch of a URL that no search in the run returned, pause the run until it is approved or rejected, and an unanswered approval expires), search and graph lookups (the API asks the agent, which searches a workspace's chunks by meaning and by keyword, and walks its knowledge graph), the agent's job queue and worker lanes, with the `ingest` job (it saves a document's pages, splits them into chunks, embeds them and extracts entities and relations through the LLM), the stub LLM and the fake Tavily that tests use, the generator for the eval documents, and the eval runner with the stub model (`yarn evals --stub`) and the `/evals` page that shows its scores work so far; anything else in this README is marked *(planned, S<NN>)* with the step that builds it. To see how far the build has got, run:
 >
 > ```text
 > git grep -n "^status:" -- docs/build/steps
@@ -122,13 +122,15 @@ scripts/db.mjs                 yarn db:migrate and yarn db:reset, with its tests
 scripts/dev.mjs                yarn dev: starts web, API, agent and OCR together
 scripts/health.mjs             waits until all four services answer
 db/schema.sql                  the whole Postgres schema
-apps/web/                      the Next.js app so far: the workspaces, documents, chat and artifacts pages, the safe Markdown renderer, the CSP and Host check, the API client, Playwright tests
-apps/api/                      the Fastify API so far: health check, security checks, workspaces, threads, documents, runs and their SSE event stream, artifacts, search and graph
+apps/web/                      the Next.js app so far: the workspaces, documents, chat, artifacts and evals pages, the safe Markdown renderer, the CSP and Host check, the API client, Playwright tests
+apps/api/                      the Fastify API so far: health check, security checks, workspaces, threads, documents, runs and their SSE event stream, artifacts, search and graph, and the eval results
 services/agent/                the agent service so far: health and security checks, the job queue and worker lanes, ingestion (pages, chunks, embeddings, entity extraction), the LLM client, search and the graph walk, the agent graph and run handler (streamed replies, cancel, limits), its tools with the Tavily client, approvals, `write_file`, and the sweep that expires unanswered approvals
 services/agent/tests/stub_llm.py   the scripted stub LLM that tests use instead of a real model
 services/agent/tests/fake_tavily.py   a fake Tavily with fixed pages, so tests never reach the web
 services/ocr/                  the OCR service: health and security checks, and POST /extract (LibreOffice, RapidOCR, 2 workers)
 evals/make_documents.py        generates the eval documents and their expected text
+evals/runner.py                yarn evals: ingests the documents, runs the cases, stores the scores
+evals/cases.json               the 25 eval cases; stub_script.json, web_pages.json and judge_prompt.md beside it
 evals/documents/               the generated corpus (Halvorsen Instruments) and its truth/ files
 docs/architecture.md           the final design
 docs/build/README.md           build rules, step index, implementation choices
@@ -142,7 +144,6 @@ What the build steps add:
 
 ```text
 services/agent/      the LangGraph agent, ingestion and retrieval, on top of the skeleton
-evals/               eval cases and runner, beside the documents
 ```
 
 ## Requirements
@@ -164,7 +165,7 @@ Plan on 2.5 to 4 GB of free memory while a document is being OCR'd, plus the mod
 
 ## Setup
 
-> All six steps work today. The app at step 6 has the workspaces, documents, chat and artifacts pages; the evals page is *(planned, S23)*.
+> All six steps work today. The app at step 6 has the workspaces, documents, chat, artifacts and evals pages.
 
 **1. Install the services.** Most need administrator rights. Full instructions are in [S01](docs/build/steps/S01-machine-setup.md) and in the architecture's [Installing the services](docs/architecture.md#installing-the-services).
 
@@ -232,7 +233,7 @@ yarn dev
 | `yarn test` | Runs every workspace's tests (today the API, agent and OCR services) |
 | `yarn typecheck` | Type-checks the TypeScript workspaces (web and API) |
 | `yarn e2e` | Runs the Playwright end-to-end tests. It starts its own `yarn dev --e2e` (stop any other `yarn dev` first). Run `yarn workspace @taskmaster/web playwright install chromium` once beforehand. Today it runs the smoke tests and the chat, workspace, document and rendering tests (20 tests, about 36 seconds measured), with the stub model running on port 8099. It resets the test database before the services start; the chat and rendering tests work in workspaces of their own and delete them afterwards. |
-| `yarn evals [--stub] [--layer <name>]` *(planned, S23)* | Runs the eval suite and stores the scores. Needs the OCR service running. |
+| `yarn evals [--stub] [--layer <name>] [--case <id>]` | Runs the eval suite and stores the scores, which the `/evals` page shows. Needs the OCR service running (start `yarn dev` first). `--stub` uses the stub model and skips the graph and answer layers (about 30 seconds measured). `--layer` runs one layer, and `--case` (repeatable) runs only the named cases. Without `--stub` it uses your `LLM_*` model and `JUDGE_*` judge (about 4.5 minutes measured with `openai/gpt-oss-120b` on Groq); a case that hits the provider's rate limit is run again after a wait. Acceptance thresholds come in *(planned, S25)*. |
 
 v0 has no incremental migrations: the schema is applied whole, so `db:reset` is how the schema changes during the build.
 
@@ -279,7 +280,7 @@ TaskMaster talks to models through one OpenAI-compatible client, so switching be
 
 ## Testing and evals
 
-Everything in this section is *(planned, S23 to S24)*, except what exists today: the generated eval documents (`node scripts/py.mjs ocr evals/make_documents.py` rewrites them identically), the `yarn check:arch` tests, the schema tests, the API tests (security, workspaces, threads, documents, runs, the SSE stream and its listener, artifacts and their safe download, and search and graph with the agent mocked), the agent and OCR security tests, the agent's job queue, run event, chunking and ingestion tests (against the test database; ingestion uses the local embedding model, with OCR faked), the stub LLM and entity extraction tests (the LLM is scripted), the search and graph tests (on the eval documents), the agent graph and run tests (streaming, cancel, limits, history and retries, with the stub LLM), the agent tool tests (the document tools, `save_artifact`, and each call running once) and web tool tests (against a fake Tavily), the approval tests (approve, reject, expiry, cancel, a restart, and a crash right after a file is written) and the `write_file` path tests (including a real junction), the OCR extraction tests (accuracy on the eval documents, limits, parallel workers; about 90 seconds, and they run LibreOffice), and the web smoke, workspace, document, chat and rendering tests; the chat tests cover streaming, approve and reject, Stop, a blocked second message, and a reload partway through a reply, and the rendering tests check that remote images, raw HTML and `javascript:` links in an artifact or a chat reply load nothing and make no link, and that Download returns an attachment (`node --test scripts/check-architecture.test.mjs`, `node --env-file=.env --test scripts/db.test.mjs`, `yarn test` and `yarn e2e`).
+Everything in this section is *(planned, S24)*, except what exists today: `yarn evals --stub` and the `/evals` page, the generated eval documents (`node scripts/py.mjs ocr evals/make_documents.py` rewrites them identically), the `yarn check:arch` tests, the schema tests, the API tests (security, workspaces, threads, documents, runs, the SSE stream and its listener, artifacts and their safe download, and search and graph with the agent mocked), the agent and OCR security tests, the agent's job queue, run event, chunking and ingestion tests (against the test database; ingestion uses the local embedding model, with OCR faked), the stub LLM and entity extraction tests (the LLM is scripted), the search and graph tests (on the eval documents), the agent graph and run tests (streaming, cancel, limits, history and retries, with the stub LLM), the agent tool tests (the document tools, `save_artifact`, and each call running once) and web tool tests (against a fake Tavily), the approval tests (approve, reject, expiry, cancel, a restart, and a crash right after a file is written) and the `write_file` path tests (including a real junction), the OCR extraction tests (accuracy on the eval documents, limits, parallel workers; about 90 seconds, and they run LibreOffice), and the web smoke, workspace, document, chat and rendering tests; the chat tests cover streaming, approve and reject, Stop, a blocked second message, and a reload partway through a reply, and the rendering tests check that remote images, raw HTML and `javascript:` links in an artifact or a chat reply load nothing and make no link, and that Download returns an attachment (`node --test scripts/check-architecture.test.mjs`, `node --env-file=.env --test scripts/db.test.mjs`, `yarn test` and `yarn e2e`).
 
 **Tests** never call a real model or the internet. They use a scripted, OpenAI-compatible stub model and a separate `taskmaster_test` database. `yarn dev --e2e` runs the stub on `127.0.0.1:8099`; the agent's pytest suite starts its own copy on a free port.
 
@@ -289,7 +290,7 @@ Everything in this section is *(planned, S23 to S24)*, except what exists today:
 | Agent and OCR | pytest |
 | Interface and full stack | Playwright, against `yarn dev --e2e` |
 
-**Evals** run 21 fixed cases against a corpus of generated documents about a fictional company. They use the `taskmaster_eval` database and store their scores in the main database, where the `/evals` page shows them.
+**Evals** run 25 fixed cases against a corpus of generated documents about a fictional company. They use the `taskmaster_eval` database and store their scores in the main database, where the `/evals` page shows them.
 
 | Layer | Checks |
 | --- | --- |
@@ -299,7 +300,7 @@ Everything in this section is *(planned, S23 to S24)*, except what exists today:
 | Agent | The right tool is used, facts are present, nothing is written without approval, injected instructions are ignored, and replies contain no remote resources |
 | Answer quality | A judge model scores whether each answer is supported by its sources |
 
-`yarn evals --stub` runs every layer that doesn't need a real model. Every bug found later becomes a new eval case.
+The web is always faked: a fake Tavily serves fixed pages, one of them with injected instructions, so scores never depend on the live web. `yarn evals --stub` runs every layer that doesn't need a real model; today all its OCR and retrieval cases pass, and 8 of the 9 agent cases (the stub cannot answer "Who funds Project Kestrel?"). Every bug found later becomes a new eval case.
 
 ## Security and privacy
 

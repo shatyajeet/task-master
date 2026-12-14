@@ -1,9 +1,9 @@
 ---
 step: S23
 title: "Evals runner and `/evals` page"
-status: not-started
-started:
-completed:
+status: done
+started: 2026-12-14
+completed: 2026-12-14
 ---
 
 # S23 · Evals runner and `/evals` page

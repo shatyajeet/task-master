@@ -15,6 +15,7 @@
       "root": "evals",
       "extraPaths": [
         "evals",
+        "services/agent",
         "services/ocr/.venv/Lib/site-packages",
         "services/agent/.venv/Lib/site-packages"
       ]

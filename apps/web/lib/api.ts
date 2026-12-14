@@ -124,8 +124,9 @@ export interface EvalRun {
   git_sha: string;
   started_at: string;
   finished_at: string | null;
-  // Pass counts per layer, for example { ocr: { passed: 3, total: 4 } }.
-  layers: Record<string, { passed: number; total: number }>;
+  // Counts per layer, for example { ocr: { passed: 3, total: 4, skipped: 0 } }. A skipped case
+  // counts in `total` and `skipped`, never in `passed`.
+  layers: Record<string, { passed: number; total: number; skipped: number }>;
 }
 
 export interface EvalResult {

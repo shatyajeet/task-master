@@ -336,3 +336,30 @@ table.documents .number {
   border: 1px solid var(--border);
   border-radius: 0.375rem;
 }
+
+/* Evals (S23) */
+table.evals tr.selected td {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.eval-pass {
+  color: #15803d;
+}
+
+.eval-fail {
+  color: var(--danger);
+}
+
+.eval-skipped {
+  color: var(--muted);
+}
+
+.eval-details {
+  max-width: 28rem;
+  max-height: 20rem;
+  overflow: auto;
+  margin: 0.5rem 0 0;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

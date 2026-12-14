@@ -10,6 +10,7 @@ import { registerErrors } from "./errors.ts";
 import { RunListener } from "./listener.ts";
 import { registerArtifactRoutes } from "./routes/artifacts.ts";
 import { registerDocumentRoutes } from "./routes/documents.ts";
+import { registerEvalRoutes } from "./routes/evals.ts";
 import { registerRunRoutes } from "./routes/runs.ts";
 import { registerSearchRoutes } from "./routes/search.ts";
 import { registerThreadRoutes } from "./routes/threads.ts";
@@ -80,6 +81,7 @@ export async function buildApp(config: Config): Promise<FastifyInstance> {
   registerThreadRoutes(app);
   registerRunRoutes(app, listener, streams);
   registerArtifactRoutes(app);
+  registerEvalRoutes(app);
   registerSearchRoutes(
     app,
     createAgentClient({ baseUrl: config.agentUrl, token: config.internalToken, timeoutMs: config.agentTimeoutMs }),
