@@ -1,9 +1,9 @@
 ---
 step: S19
 title: "Artifacts API"
-status: not-started
-started:
-completed:
+status: done
+started: 2026-12-14
+completed: 2026-12-14
 ---
 
 # S19 · Artifacts API

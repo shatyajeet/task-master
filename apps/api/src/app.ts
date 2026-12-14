@@ -8,6 +8,7 @@ import type { Config } from "./config.ts";
 import { createPool } from "./db.ts";
 import { registerErrors } from "./errors.ts";
 import { RunListener } from "./listener.ts";
+import { registerArtifactRoutes } from "./routes/artifacts.ts";
 import { registerDocumentRoutes } from "./routes/documents.ts";
 import { registerRunRoutes } from "./routes/runs.ts";
 import { registerSearchRoutes } from "./routes/search.ts";
@@ -78,6 +79,7 @@ export async function buildApp(config: Config): Promise<FastifyInstance> {
   registerDocumentRoutes(app, config.uploadDir);
   registerThreadRoutes(app);
   registerRunRoutes(app, listener, streams);
+  registerArtifactRoutes(app);
   registerSearchRoutes(
     app,
     createAgentClient({ baseUrl: config.agentUrl, token: config.internalToken, timeoutMs: config.agentTimeoutMs }),

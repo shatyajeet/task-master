@@ -441,3 +441,21 @@ Template:
 - **Notes for later steps:**
   - S21: a rejected call has a `tool_end` with no `tool_start` before it. `approval_required` lists only the calls that need approval. The other calls of the same message start after the answer.
   - S24 and S25: `WRITE_DIR` must exist or be creatable. `write_file` creates the parent folders.
+
+### S19 · Artifacts API (2026-12-14)
+
+- **Built:** The artifact routes from contracts.md: list (newest first, no `content`), get (with `content`, as JSON), rename, delete, and download (`text/plain; charset=utf-8`, `Content-Disposition: attachment` with a safe `filename` and an RFC 8187 `filename*`, `X-Content-Type-Options: nosniff`). The API suite has 65 tests (6 new) and passes, as do `check:arch` and `check:static`.
+- **Key files:** [artifacts.ts](../../apps/api/src/routes/artifacts.ts), [app.ts](../../apps/api/src/app.ts), [artifacts.test.ts](../../apps/api/test/artifacts.test.ts)
+- **Commands:** `yarn workspace @taskmaster/api test` (65 tests, about 17 s). No new commands.
+- **Deviations:**
+  - **Response shapes follow `apps/web/lib/api.ts`** (`ArtifactSummary`, `Artifact`), which the step does not spell out. A summary has `id, workspace_id, thread_id, run_id, title, created_at, updated_at`; `source_key` (the agent's idempotency key) is never returned. Rename returns the whole artifact, with `content`, as `renameArtifact` expects.
+  - **The list returns 404 for a missing workspace**, as the document and thread lists do; contracts.md lists no error for it. Malformed IDs return 404 through `requireUuid()`.
+  - **Filename details.** The safe-name regex uses the `u` flag, so a character outside the BMP (an emoji) becomes one `_`. `filename*` encodes the full title plus `.md` with `encodeURIComponent`, and also escapes `!'()*`, which RFC 8187 does not allow bare. A CR or LF in a title becomes `_` or `%0D%0A`, so it cannot split the header.
+  - The SQL is written out in full in each query, with no interpolated column list, as in S15 (rule A5).
+  - Extra tests: the get route answers JSON even for `<script>` content, cross-workspace rename and delete return 404 and leave the row alone, a second delete returns 404, rename validation (missing, empty, null, 201 characters), the 100-character cut, and a non-ASCII title with an emoji and CR LF.
+  - The step's Finish says to commit; AGENTS.md forbids it, so everything is left uncommitted.
+- **Plan files changed:** None.
+- **README:** Updated the status block (now S01 to S19, artifact routes), § What it does (Artifacts: through the API until S22), § Repository layout (`apps/api`) and § Testing and evals (planned range now S20 to S24, artifact tests).
+- **Architecture impact:** None. The work matches § Local-only access and the output-rendering rule that artifacts are never served as HTML (get returns JSON; download is a `text/plain` attachment with `nosniff`), and § Data model (artifacts scoped to a workspace). The security hook covers the new routes. No dependency was added.
+- **Notes for later steps:**
+  - S22: the download link is a plain `<a href>` to `artifactDownloadUrl()`. A browser navigation sends no `X-TaskMaster` header, and the security hook requires it only on state-changing methods, so a GET download works.
